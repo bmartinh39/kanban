@@ -114,7 +114,8 @@ export function AddItemDialog({ columnName, defaultColor = "", onClose, onAdd }:
       <div className="dialog-actions">
         <button type="button" className="secondary-button" disabled={saving} onClick={onClose}>Cancel</button>
         <button className="primary-button" disabled={!title.trim() || saving}>
-          {saving ? "Saving..." : isList ? "Create list" : "Add card"} <Plus size={16} />
+          {/* An icon that names the action leads its label (issue #71); a saving button shows only text. */}
+          {saving ? "Saving..." : <><Plus size={16} aria-hidden="true" /> {isList ? "Create list" : "Add card"}</>}
         </button>
       </div>
     </form>

@@ -178,6 +178,10 @@ describe("board interface", () => {
     const column = screen.getByRole("region", { name: "Planned column" });
     await user.click(within(column).getByRole("button", { name: "Add a card" }));
     expect(screen.getByRole("button", { name: "Add card" })).toBeDisabled();
+    // The + leads every add button's label (issue #71).
+    for (const name of ["Add list", "Add a card", "Add card"]) {
+      expect(screen.getAllByRole("button", { name, hidden: true })[0].firstChild?.nodeName).toBe("svg");
+    }
     await user.type(screen.getByLabelText(/Title/), "   ");
     expect(screen.getByRole("button", { name: "Add card" })).toBeDisabled();
     await user.clear(screen.getByLabelText(/Title/));
