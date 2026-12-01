@@ -50,7 +50,8 @@ h1, h2 { font-family: var(--heading-font); }
 .board-lane { display: flex; flex-direction: column; gap: var(--column-gap); min-width: 0; align-self: stretch; }
 .lane-drop-end { height: 4px; margin-top: calc(var(--column-gap) / -2 - 2px); border-radius: 2px; background: var(--accent); box-shadow: 0 0 10px var(--accent); }
 .column { min-width: 0; scroll-margin-top: 20px; }
-.list-delete:not([aria-disabled="true"]):hover { color: var(--danger); background: var(--danger-surface); }
+/* Card and list delete buttons share one hover (issue #73). */
+:is(.list-delete, .delete-button):not([aria-disabled="true"]):hover { color: var(--danger); background: var(--danger-surface); }
 .empty-board { padding: 48px 24px; border: 1px dashed var(--line); border-radius: 12px; text-align: center; color: var(--muted); }
 .column { border: 1px solid var(--line); border-radius: 12px; background: var(--panel); padding: 0 11px 12px; transition: background .2s, border-color .2s; display: flex; flex-direction: column; }
 .column.is-over { background: #23312f; border-color: var(--accent); }
@@ -116,7 +117,6 @@ h1, h2 { font-family: var(--heading-font); }
 .priority-label { display: inline-flex; align-items: center; gap: 4px; font-size: 10px; font-weight: 750; letter-spacing: .7px; text-transform: uppercase; }
 .priority-label + .priority-chevron { position: absolute; right: 6px; }
 .delete-button { border-start-end-radius: inherit; color: var(--muted); }
-.delete-button:not([aria-disabled="true"]):hover { background: linear-gradient(135deg, #ffb5b5dc, #f47a9bc7); color: #211018; }
 @media (hover: hover) and (pointer: fine) {
   :is(.priority-chevron, .delete-button svg) { opacity: 0; }
   .priority-bar:is(:hover, :focus-visible, [aria-expanded="true"]) .priority-chevron,

@@ -208,7 +208,12 @@ test("keeps a flush card strip and reveals deletion on hover, focus, and touch",
   const canHover = await page.evaluate(() => matchMedia("(hover: hover) and (pointer: fine)").matches);
   await expect(trash).toHaveCSS("opacity", canHover ? "0" : "1");
   if (canHover) {
-    const restingRemove = await remove.evaluate(element => getComputedStyle(element).backgroundImage);
+    // Card deletion hovers like list deletion (issue #73): danger text on the danger surface.
+    const hovered = ["rgb(250, 136, 154)", "rgb(57, 36, 45)"];
+    const listDelete = page.getByRole("button", { name: "Delete list Ideas", exact: true });
+    await listDelete.hover();
+    await expect(listDelete).toHaveCSS("color", hovered[0]);
+    await expect(listDelete).toHaveCSS("background-color", hovered[1]);
     const free = await grabPoint(card);
     await page.mouse.move(free.x, free.y);
     await expect(card).toHaveCSS("cursor", "grab");
@@ -221,7 +226,8 @@ test("keeps a flush card strip and reveals deletion on hover, focus, and touch",
     await expect(card).not.toHaveClass(/is-dragging/);
     await page.mouse.up();
     await remove.hover();
-    await expect(remove).not.toHaveCSS("background-image", restingRemove);
+    await expect(remove).toHaveCSS("color", hovered[0]);
+    await expect(remove).toHaveCSS("background-color", hovered[1]);
     await remove.click();
     await expect(card).not.toHaveClass(/is-dragging/);
     await page.getByRole("dialog").getByRole("button", { name: "Cancel", exact: true }).click();
