@@ -6,7 +6,7 @@ import type { BoardSnapshot } from "../app/board-commands";
 async function open(page: Page) {
   await page.goto("/");
   await expect(page).toHaveTitle(/Forma/);
-  await expect(page.getByRole("button", { name: "Rename Ideas", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Ideas", level: 2, exact: true })).toBeVisible();
 }
 async function add(page: Page, title: string) {
   await page.getByRole("region", { name: "Ideas column", exact: true }).getByRole("button", { name: "Add a card" }).click();
@@ -42,7 +42,7 @@ test("new lists and their cards persist, and competing list creation rejects sta
   await expect(other.locator(".storage-error").getByRole("alert")).toContainText("another tab");
   expect(await snapshot(other)).toEqual(created);
   await other.close();
-  await list.getByRole("button", { name: `Rename ${name}`, exact: true }).click();
+  await list.getByRole("heading", { name, level: 2, exact: true }).click();
   await page.getByLabel("Column name", { exact: true }).fill(renamed);
   await page.getByLabel("Column name", { exact: true }).press("Enter");
   const target = page.getByRole("region", { name: `${renamed} column`, exact: true });
@@ -123,7 +123,7 @@ test("real database preserves card content, priority, names, moves and order on 
   await expect(page.getByRole("status").and(page.locator("[aria-live=assertive]"))).toContainText(`Moving ${title} to Planned, position 2 of 3`);
   await page.keyboard.press("Space");
   await expect(page.getByRole("region", { name: "Planned column" }).getByRole("heading", { name: title, exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Rename Planned", exact: true }).click();
+  await page.getByRole("heading", { name: "Planned", level: 2, exact: true }).click();
   await page.getByRole("textbox", { name: "Column name", exact: true }).fill("Next up");
   await page.getByRole("textbox", { name: "Column name", exact: true }).press("Enter");
   await expect(page.getByRole("region", { name: "Next up column" })).toBeVisible();
@@ -140,7 +140,7 @@ test("real database preserves card content, priority, names, moves and order on 
   await page.reload();
   await expect(page.getByRole("button", { name: `Priority for ${title}: None`, exact: true })).not.toHaveAttribute("data-priority");
   expect((await snapshot(page)).columns[1].cards[1]).toEqual({ id: before.columns[1].cards[1].id, title, details: "Saved context" });
-  await page.getByRole("button", { name: "Rename Next up", exact: true }).click();
+  await page.getByRole("heading", { name: "Next up", level: 2, exact: true }).click();
   await page.getByRole("textbox", { name: "Column name", exact: true }).fill("Planned");
   await page.getByRole("textbox", { name: "Column name", exact: true }).press("Enter");
   await expect(page.getByRole("region", { name: "Planned column" })).toBeVisible();
@@ -148,7 +148,7 @@ test("real database preserves card content, priority, names, moves and order on 
   await page.getByRole("dialog").getByRole("button", { name: "Delete card", exact: true }).click();
   await expect(page.getByRole("heading", { name: title })).toHaveCount(0);
   await page.reload();
-  await expect(page.getByRole("button", { name: "Rename Ideas", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Ideas", level: 2, exact: true })).toBeVisible();
   await expect(page.getByRole("heading", { name: title })).toHaveCount(0);
   expect(errors).toEqual([]);
   await page.screenshot({ path: info.outputPath("persistent-board.png"), fullPage: true });
@@ -163,7 +163,7 @@ test("two tabs reject a stale save and reload canonical state", async ({ page, c
   await page.getByRole("button", { name: `Delete ${title}`, exact: true }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Delete card", exact: true }).click();
   await expect(page.getByRole("heading", { name: title })).toHaveCount(0);
-  await other.getByRole("button", { name: "Rename Ideas", exact: true }).click();
+  await other.getByRole("heading", { name: "Ideas", level: 2, exact: true }).click();
   await other.getByRole("textbox", { name: "Column name", exact: true }).fill("Stale name");
   await other.getByRole("textbox", { name: "Column name", exact: true }).press("Enter");
   await expect(other.locator(".storage-error").getByRole("alert")).toContainText("another tab");
@@ -208,7 +208,7 @@ test("failed saves preserve the board and expose retry feedback", async ({ page 
   await open(page);
   const before = await snapshot(page);
   await page.route("**/api/board/actions", route => route.fulfill({ status: 503, json: { error: "Board storage is unavailable." } }));
-  await page.getByRole("button", { name: "Rename Ideas", exact: true }).click();
+  await page.getByRole("heading", { name: "Ideas", level: 2, exact: true }).click();
   await page.getByRole("textbox", { name: "Column name", exact: true }).fill("Should not save");
   await page.getByRole("textbox", { name: "Column name", exact: true }).press("Enter");
   await expect(page.locator(".storage-error").getByRole("alert")).toContainText("storage is unavailable");

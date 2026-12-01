@@ -7,7 +7,7 @@ test.beforeEach(async ({ page }) => {
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "Project board", level: 1 })).toBeVisible();
   // Wait for hydration before interacting with client controls.
-  await page.getByRole("button", { name: "Rename Ideas", exact: true }).click();
+  await page.getByRole("heading", { name: "Ideas", level: 2, exact: true }).click();
   await expect(page.getByRole("textbox", { name: "Column name", exact: true })).toBeVisible();
   await page.getByRole("textbox", { name: "Column name", exact: true }).press("Escape");
 });
@@ -144,20 +144,32 @@ test("sets a priority while creating a card and saves it with the card (issue #5
   expect(boardState.columns.find(list => list.id === "planned")!.cards.at(-1)).toMatchObject({ title: "Prioritized task", priority: "high" });
 });
 
-test("renames a column, rejects a blank name, and cancels edits", async ({ page }) => {
-  await page.getByRole("button", { name: "Rename Ideas", exact: true }).click();
-  await page.getByRole("textbox", { name: "Column name", exact: true }).fill("  ");
-  await expect(page.getByRole("button", { name: "Save column name" })).toBeDisabled();
-  await page.getByRole("textbox", { name: "Column name", exact: true }).fill("  Backlog  ");
-  await page.getByRole("textbox", { name: "Column name", exact: true }).press("Enter");
+test("renames a list in place by click or keyboard, keeping the name when blank or cancelled (issue #60)", async ({ page, boardState }) => {
+  const heading = (name: string) => page.getByRole("heading", { name, level: 2, exact: true });
+  const editor = page.getByRole("textbox", { name: "Column name", exact: true });
+  await expect(page.getByRole("button", { name: /^Rename / })).toHaveCount(0);
+  await heading("Ideas").click();
+  await expect(editor).toBeFocused();
+  await editor.fill("  ");
+  await editor.press("Enter");
+  await expect(heading("Ideas")).toBeFocused();
+  await page.keyboard.press("Enter");
+  await editor.fill("  Backlog  ");
+  await editor.press("Enter");
   const renamed = page.getByRole("region", { name: "Backlog column", exact: true });
   await expect(renamed).toBeVisible();
   await expect(renamed.getByRole("article")).toHaveCount(3);
-  await page.getByRole("button", { name: "Rename Backlog", exact: true }).click();
-  await page.getByRole("textbox", { name: "Column name", exact: true }).fill("Discarded");
-  await page.getByRole("button", { name: "Cancel rename" }).click();
-  await expect(renamed).toBeVisible();
-  await expect(page.getByRole("button", { name: "Rename Backlog", exact: true })).toBeFocused();
+  await expect(heading("Backlog")).toBeFocused();
+  await heading("Backlog").click();
+  await editor.fill("Discarded");
+  await editor.press("Escape");
+  await expect(heading("Backlog")).toBeFocused();
+  // Leaving the field saves, like a card title.
+  await heading("Backlog").click();
+  await editor.fill("Later");
+  await page.getByRole("heading", { name: "Project board", level: 1 }).click();
+  await expect(heading("Later")).toBeVisible();
+  expect(boardState.revision).toBe(2);
 });
 
 test("deletes only selected cards and allows adding to an empty column", async ({ page }) => {
@@ -430,7 +442,7 @@ test("appends, cancels, and reorders by keyboard after scrolling, then persists 
 
 test("announces sorting a new card using its title, renamed column, and position", async ({ page }) => {
   await addCard(page, "Ideas", "Write release notes");
-  await page.getByRole("button", { name: "Rename Ideas", exact: true }).click();
+  await page.getByRole("heading", { name: "Ideas", level: 2, exact: true }).click();
   const columnName = page.getByRole("textbox", { name: "Column name", exact: true });
   await columnName.fill("Incoming");
   await columnName.press("Enter");
@@ -462,7 +474,7 @@ test("handles a complete workflow and persists changes on reload", async ({ page
   await keyboardMove(page, "Session task", "Planned");
   const planned = page.getByRole("region", { name: "Planned column", exact: true });
   await expect(planned.getByRole("heading", { name: "Session task" })).toBeVisible();
-  await page.getByRole("button", { name: "Rename Planned", exact: true }).click();
+  await page.getByRole("heading", { name: "Planned", level: 2, exact: true }).click();
   await page.getByRole("textbox", { name: "Column name", exact: true }).fill("Next up");
   await page.getByRole("textbox", { name: "Column name", exact: true }).press("Enter");
   await page.getByRole("button", { name: "Delete Session task", exact: true }).click();

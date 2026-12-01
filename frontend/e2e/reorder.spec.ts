@@ -70,7 +70,7 @@ async function pointerReorder(page: Page, targetId: string, screenshot?: string)
 
 test.beforeEach(async ({ page }) => {
   await page.goto("/");
-  const rename = page.getByRole("button", { name: "Rename Ideas", exact: true });
+  const rename = page.getByRole("heading", { name: "Ideas", level: 2, exact: true });
   await rename.click();
   await expect(page.getByRole("textbox", { name: "Column name" })).toBeVisible();
   await page.keyboard.press("Escape");
