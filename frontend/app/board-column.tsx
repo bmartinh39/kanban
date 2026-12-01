@@ -1,7 +1,8 @@
-import { useRef, useState, type MouseEvent, type ReactNode, type TouchEvent } from "react";
+import { useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode, type TouchEvent } from "react";
+import { flushSync } from "react-dom";
 import { useDndContext, useDraggable, useDroppable } from "@dnd-kit/core";
 import { SortableContext, verticalListSortingStrategy } from "@dnd-kit/sortable";
-import { Check, Columns3, Pencil, Plus, Trash2, X } from "lucide-react";
+import { Columns3, Plus, Trash2 } from "lucide-react";
 import type { Card, CardPriority, Column } from "./board-state";
 import { getCardMove } from "./drag-announcements";
 import type { CardChanges } from "./editable-card-content";
@@ -50,71 +51,101 @@ function useInsertionPreview(column: Column, index: number, visibleLane: number)
 
 export function BoardColumn({ column, index, visibleLane, laneCount, dropBefore, busy, onAdd, onDelete, onDeleteList, onRename, onEdit, onPriority }: BoardColumnProps) {
   const { setNodeRef, isOver, inserting, insertionIndex, gapHeight, insertionTop } = useInsertionPreview(column, index, visibleLane);
-  const [renaming, setRenaming] = useState(false);
-  // The header's free space drags the list (issue #53); its buttons and rename field keep their own behavior.
+  // Like a card title (issue #60), the name is edited in place: click or Enter starts, Enter or leaving saves,
+  // Escape cancels. The draft stays open until the save is confirmed.
+  const [draft, setDraft] = useState<string | null>(null);
+  const renaming = draft !== null;
+  // The header's free space drags the list (issue #53). A mouse on the name edits it instead, while a long
+  // touch press drags from anywhere except the buttons and the open editor.
   const { attributes, listeners, setNodeRef: setDragRef, setActivatorNodeRef, isDragging } = useDraggable({
     id: `list:${column.id}`,
     disabled: busy || renaming,
     data: { type: "list", listId: column.id, index, visibleLane, count: laneCount },
     attributes: { role: "group", roleDescription: "draggable list" },
   });
-  const controls = "button, input, form, .rename-error";
+  const ignore = (event: { target: EventTarget }, controls: string) => (event.target as Element).closest(controls);
   const dragListeners = listeners && {
     ...listeners,
-    onMouseDown: (event: MouseEvent) => { if (!(event.target as Element).closest(controls)) listeners.onMouseDown(event); },
-    onTouchStart: (event: TouchEvent) => { if (!(event.target as Element).closest(controls)) listeners.onTouchStart(event); },
+    onMouseDown: (event: MouseEvent) => { if (!ignore(event, "button, input, .editable-text, .rename-error")) listeners.onMouseDown(event); },
+    onTouchStart: (event: TouchEvent) => { if (!ignore(event, "button, input, .rename-error")) listeners.onTouchStart(event); },
   };
-  const [name, setName] = useState(column.name);
-  const [renameSaving, setRenameSaving] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [renameError, setRenameError] = useState("");
-  const renameButton = useRef<HTMLButtonElement>(null);
+  const nameHeading = useRef<HTMLHeadingElement>(null);
+  const nameInput = useRef<HTMLInputElement>(null);
+  const pendingCaret = useRef<number | null>(null);
   const renameErrorId = `${column.id}-rename-error`;
 
-  async function finishRename(save: boolean) {
-    if (renameSaving || (save && !name.trim())) return;
-    if (save) {
-      // Keep the editor and draft open until the save is confirmed.
-      setRenameSaving(true);
-      const error = await onRename(name);
-      setRenameSaving(false);
-      setRenameError(error ?? "");
-      if (error) return;
+  useLayoutEffect(() => {
+    if (pendingCaret.current === null || !nameInput.current) return;
+    nameInput.current.focus();
+    nameInput.current.setSelectionRange(pendingCaret.current, pendingCaret.current);
+    pendingCaret.current = null;
+  });
+
+  function startRename(caret = column.name.length) {
+    if (busy || renaming) return;
+    pendingCaret.current = caret;
+    setDraft(column.name);
+  }
+
+  function startFromClick(event: MouseEvent<HTMLElement>) {
+    const selection = window.getSelection();
+    // A drag that selected text is left alone so the name can still be copied.
+    if (selection && !selection.isCollapsed) return;
+    const inside = selection?.anchorNode && event.currentTarget.contains(selection.anchorNode);
+    startRename(inside ? selection.anchorOffset : undefined);
+  }
+
+  async function finishRename(save: boolean, returnFocus: boolean) {
+    if (draft === null || saving) return;
+    // A blank or unchanged name keeps the current one.
+    if (save && draft.trim() && draft !== column.name) {
+      setSaving(true);
+      const error = await onRename(draft);
+      setSaving(false);
+      if (error) {
+        setRenameError(error);
+        return;
+      }
     }
-    setRenameError("");
-    setRenaming(false);
-    requestAnimationFrame(() => renameButton.current?.focus());
+    // Render the heading again before focusing it; after an awaited save a deferred render could drop the focus.
+    flushSync(() => {
+      setRenameError("");
+      setDraft(null);
+    });
+    if (returnFocus) nameHeading.current?.focus({ preventScroll: true });
   }
 
-  function startRename() {
-    if (busy) return;
-    setName(column.name);
-    setRenaming(true);
+  function handleEditorKey(event: KeyboardEvent<HTMLInputElement>) {
+    if (event.nativeEvent.isComposing) return;
+    if (event.key === "Escape" || event.key === "Enter") {
+      event.preventDefault();
+      void finishRename(event.key === "Enter", true);
+    }
   }
 
-  const renameForm = <form className="rename-form" onSubmit={event => { event.preventDefault(); void finishRename(true); }}>
-    <input
-      autoFocus
+  function handleNameKey(event: KeyboardEvent<HTMLElement>) {
+    if (event.key !== "Enter" && event.key !== "F2") return;
+    event.preventDefault();
+    startRename();
+  }
+
+  const title = renaming
+    ? <input
+      ref={nameInput}
+      className="list-name-editor"
       aria-label="Column name"
       aria-invalid={!!renameError}
       aria-describedby={renameError ? renameErrorId : undefined}
-      value={name}
+      value={draft}
       maxLength={fieldCharacterLimit}
-      onChange={event => setName(event.target.value)}
-      onKeyDown={event => { if (event.key === "Escape") void finishRename(false); }}
+      readOnly={saving}
+      onChange={event => setDraft(event.target.value)}
+      onKeyDown={handleEditorKey}
+      onBlur={() => void finishRename(true, false)}
     />
-    <button className="icon-button" disabled={!name.trim() || renameSaving} aria-label="Save column name"><Check size={15} /></button>
-    <button type="button" className="icon-button" disabled={renameSaving} aria-label="Cancel rename" onClick={() => void finishRename(false)}>
-      <X size={15} />
-    </button>
-  </form>;
-
-  const title = <>
-    <h2>{column.name}</h2>
-    <span className="column-count">{column.cards.length}</span>
-    <button ref={renameButton} aria-disabled={busy} className="icon-button rename-button" aria-label={`Rename ${column.name}`} onClick={startRename}>
-      <Pencil size={13} />
-    </button>
-  </>;
+    : <h2 ref={nameHeading} className="editable-text" tabIndex={busy ? -1 : 0} onClick={startFromClick} onKeyDown={handleNameKey}>{column.name}</h2>;
 
   return <section
     className={`column${isOver ? " is-over" : ""}${isDragging ? " is-list-dragging" : ""}${dropBefore ? " list-drop-target" : ""}`}
@@ -134,11 +165,11 @@ export function BoardColumn({ column, index, visibleLane, laneCount, dropBefore,
       aria-label={column.name}
     >
       <span className="status-dot" style={{ background: column.color }} />
-      {renaming ? renameForm : title}
+      {title}
+      <span className="column-count">{column.cards.length}</span>
       {renameError && <p role="alert" id={renameErrorId} className="form-error rename-error">{renameError}</p>}
       <button
         className="icon-button list-delete"
-        disabled={renaming}
         aria-disabled={busy}
         aria-label={`Delete list ${column.name}`}
         onClick={event => { if (!busy) onDeleteList(event.currentTarget); }}

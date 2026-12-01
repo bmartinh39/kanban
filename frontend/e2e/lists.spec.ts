@@ -109,7 +109,7 @@ test("creates empty trimmed lists, renames, adds cards, and reaches every list",
   await expect(list(page, "Released").getByRole("article")).toHaveCount(0);
   await expect(list(page, "Released")).toContainText("Drop a card here or add one below.");
   expect(boardState.columns[5].name).toBe("Released");
-  await page.getByRole("button", { name: "Rename Released", exact: true }).click();
+  await page.getByRole("heading", { name: "Released", level: 2, exact: true }).click();
   await page.getByLabel("Column name", { exact: true }).fill("Shipped");
   await page.getByLabel("Column name", { exact: true }).press("Enter");
   await expect(list(page, "Shipped")).toBeVisible();
@@ -130,12 +130,12 @@ test("creates empty trimmed lists, renames, adds cards, and reaches every list",
   expect(Math.max(...widths) - Math.min(...widths)).toBeLessThan(1);
   expect(Math.min(...widths)).toBeGreaterThanOrEqual(220);
   for (const column of boardState.columns) {
-    const target = list(page, column.name).getByRole("button", { name: `Rename ${column.name}`, exact: true });
+    const target = list(page, column.name).getByRole("heading", { name: column.name, level: 2, exact: true });
     await target.focus();
     await expect(target).toBeInViewport();
   }
-  await page.getByRole("button", { name: "Rename Shipped", exact: true }).focus();
-  await page.getByRole("button", { name: "Rename Shipped", exact: true }).evaluate(element => element.scrollIntoView({ block: "start" }));
+  await page.getByRole("heading", { name: "Shipped", level: 2, exact: true }).focus();
+  await page.getByRole("heading", { name: "Shipped", level: 2, exact: true }).evaluate(element => element.scrollIntoView({ block: "start" }));
   await page.evaluate(() => window.scrollBy(0, -80));
   const assistant = page.getByRole("region", { name: "Board assistant", exact: true });
   if (page.viewportSize()!.width <= 700) await expect(assistant).toBeHidden();
@@ -270,12 +270,12 @@ async function pickUp(page: Page, name: string) {
 
 test("drops a list between two lists of another lane without moving other lanes (issue #53)", async ({ page, boardState }, info) => {
   test.skip(page.viewportSize()!.width <= 700, "Narrow screens use touch; see the mobile case");
-  // Header buttons keep their own behavior: pressing one and moving does not pick up the list.
-  const rename = list(page, "Ideas").getByRole("button", { name: "Rename Ideas", exact: true });
-  const renameBox = (await rename.boundingBox())!;
-  await page.mouse.move(renameBox.x + 5, renameBox.y + 5);
+  // A mouse on the name selects or edits it, like a card title (issue #60): pressing it and moving does not pick up the list.
+  const name = list(page, "Ideas").getByRole("heading", { name: "Ideas", level: 2, exact: true });
+  const nameBox = (await name.boundingBox())!;
+  await page.mouse.move(nameBox.x + 5, nameBox.y + 5);
   await page.mouse.down();
-  await page.mouse.move(renameBox.x + 40, renameBox.y + 40, { steps: 4 });
+  await page.mouse.move(nameBox.x + 40, nameBox.y + 40, { steps: 4 });
   await expect(page.locator(".list-drag-preview")).toHaveCount(0);
   await page.mouse.up();
 
@@ -331,6 +331,33 @@ test("moves a list by keyboard within its lane and to the lane's end (issue #53)
   await page.keyboard.press("Space");
   await expect.poll(() => lanes(boardState)).toEqual([["review", "ideas"], ["planned", "done"], ["progress"]]);
   await expect(header).toBeFocused();
+});
+
+test("tapping a list name edits it, and a long press on the name still drags the list (issue #60)", async ({ page, boardState }, info) => {
+  test.skip(info.project.name !== "mobile", "Uses Chromium touch input");
+  await page.setViewportSize({ width: 390, height: 900 });
+  const name = list(page, "In review").getByRole("heading", { name: "In review", level: 2, exact: true });
+  await name.tap();
+  const editor = page.getByRole("textbox", { name: "Column name", exact: true });
+  await expect(editor).toBeFocused();
+  await editor.fill("Review");
+  await editor.press("Enter");
+  await expect(list(page, "Review")).toBeVisible();
+  expect(boardState.columns.find(column => column.id === "review")!.name).toBe("Review");
+
+  const sensor = await page.context().newCDPSession(page);
+  const box = (await list(page, "Review").getByRole("heading", { name: "Review", level: 2, exact: true }).boundingBox())!;
+  const from = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  await sensor.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [from] });
+  await expect(list(page, "Review")).toHaveClass(/is-list-dragging/);
+  const target = (await list(page, "Ideas").locator(".column-header").boundingBox())!;
+  for (const step of [0.25, 0.5, 0.75, 1]) {
+    await sensor.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: from.x, y: from.y + (target.y + 10 - from.y) * step }] });
+  }
+  await sensor.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await expect.poll(() => lanes(boardState)).toEqual([["review", "ideas"], ["planned", "done"], ["progress"]]);
+  // The drag ends without opening the editor.
+  await expect(editor).toHaveCount(0);
 });
 
 test("long-pressing a list header moves the list on touch screens (issue #53)", async ({ page, boardState }, info) => {

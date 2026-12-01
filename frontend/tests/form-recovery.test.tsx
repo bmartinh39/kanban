@@ -104,7 +104,7 @@ describe("forms keep drafts until saves succeed (issue #17)", () => {
     const user = userEvent.setup();
     interceptSaves(async (save, _body, attempt) => attempt === 1 ? Response.json({ error: "Invalid board action." }, { status: 400 }) : save());
     render(<Home />);
-    await user.click(await screen.findByRole("button", { name: "Rename Ideas" }));
+    await user.click(await screen.findByRole("heading", { name: "Ideas", level: 2 }));
     const input = screen.getByRole("textbox", { name: "Column name" });
     await user.clear(input);
     await user.type(input, "Backlog{Enter}");
@@ -115,6 +115,6 @@ describe("forms keep drafts until saves succeed (issue #17)", () => {
     await user.type(input, "{Enter}");
     expect(await screen.findByRole("region", { name: "Backlog column" })).toBeInTheDocument();
     expect(screen.queryByRole("textbox", { name: "Column name" })).not.toBeInTheDocument();
-    await waitFor(() => expect(screen.getByRole("button", { name: "Rename Backlog" })).toHaveFocus());
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Backlog", level: 2 })).toHaveFocus());
   });
 });

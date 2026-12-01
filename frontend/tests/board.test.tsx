@@ -67,7 +67,7 @@ describe("board interface", () => {
     expect(within(list).queryAllByRole("article")).toHaveLength(0);
     expect(screen.getAllByRole("region", { name: / column$/ })).toHaveLength(6);
     expect(screen.getAllByRole("article")).toHaveLength(12);
-    await user.click(within(list).getByRole("button", { name: "Rename Released" }));
+    await user.click(within(list).getByRole("heading", { name: "Released", level: 2 }));
     await user.clear(screen.getByLabelText("Column name"));
     await user.type(screen.getByLabelText("Column name"), "Shipped{Enter}");
     await user.click(within(list).getByRole("button", { name: "Add a card" }));
@@ -88,14 +88,14 @@ describe("board interface", () => {
   });
   it("renders exactly five populated columns", async () => {
     render(<Home />);
-    await screen.findByRole("button", { name: "Rename Ideas" });
+    await screen.findByRole("heading", { name: "Ideas", level: 2 });
     expect(screen.getAllByRole("region", { name: / column$/ })).toHaveLength(5);
     expect(screen.getAllByRole("article")).toHaveLength(12);
   });
   it("announces the picked-up card title and its current position", async () => {
     const user = userEvent.setup();
     render(<Home />);
-    await screen.findByRole("button", { name: "Rename Ideas" });
+    await screen.findByRole("heading", { name: "Ideas", level: 2 });
     const handle = screen.getByRole("article", { name: "Give the homepage a fresh start" });
     handle.focus();
     await user.keyboard("[Space]");
@@ -134,8 +134,8 @@ describe("board interface", () => {
     const user = userEvent.setup();
     render(<Home />);
     const header = await screen.findByRole("group", { name: "Ideas" });
-    // Presses on the header's buttons leave the list alone; its free space starts a pointer drag.
-    fireEvent.mouseDown(within(header).getByRole("button", { name: "Rename Ideas" }));
+    // A mouse on the name or a press on the buttons leaves the list alone; the free space starts a pointer drag.
+    fireEvent.mouseDown(within(header).getByRole("heading", { name: "Ideas" }));
     fireEvent.touchStart(within(header).getByRole("button", { name: "Delete list Ideas" }), { touches: [{ clientX: 0, clientY: 0 }] });
     fireEvent.mouseDown(header, { button: 0 });
     fireEvent.mouseUp(header);
@@ -163,7 +163,7 @@ describe("board interface", () => {
   it("validates card creation, saves title and details, and updates the selected column", async () => {
     const user = userEvent.setup();
     render(<Home />);
-    await screen.findByRole("button", { name: "Rename Ideas" });
+    await screen.findByRole("heading", { name: "Ideas", level: 2 });
     const column = screen.getByRole("region", { name: "Planned column" });
     await user.click(within(column).getByRole("button", { name: "Add a card" }));
     expect(screen.getByRole("button", { name: "Add card" })).toBeDisabled();
@@ -181,7 +181,7 @@ describe("board interface", () => {
   it("supports title-only cards", async () => {
     const user = userEvent.setup();
     render(<Home />);
-    await screen.findByRole("button", { name: "Rename Ideas" });
+    await screen.findByRole("heading", { name: "Ideas", level: 2 });
     await user.click(screen.getAllByRole("button", { name: "Add a card" })[0]);
     await user.type(screen.getByLabelText(/Title/), "Title only");
     await user.click(screen.getByRole("button", { name: "Add card" }));
@@ -190,7 +190,7 @@ describe("board interface", () => {
   it.each(["Cancel", "Close dialog", "backdrop", "Escape"])("cancels creation with %s without adding a card", async method => {
     const user = userEvent.setup();
     render(<Home />);
-    await screen.findByRole("button", { name: "Rename Ideas" });
+    await screen.findByRole("heading", { name: "Ideas", level: 2 });
     await user.click(screen.getAllByRole("button", { name: "Add a card" })[0]);
     await user.type(screen.getByLabelText(/Title/), "Do not save");
     if (method === "backdrop") fireEvent.click(screen.getByRole("dialog"));
@@ -199,30 +199,40 @@ describe("board interface", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(screen.getAllByRole("article")).toHaveLength(12);
   });
-  it("renames a column, rejects whitespace, and cancels subsequent changes", async () => {
+  it("renames a list in place like a card title, keeping the name when blank or cancelled (issue #60)", async () => {
     const user = userEvent.setup();
     render(<Home />);
-    await screen.findByRole("button", { name: "Rename Ideas" });
-    await user.click(screen.getByRole("button", { name: "Rename Ideas" }));
-    await user.clear(screen.getByLabelText("Column name"));
-    await user.type(screen.getByLabelText("Column name"), "  ");
-    expect(screen.getByRole("button", { name: "Save column name" })).toBeDisabled();
-    fireEvent.submit(screen.getByLabelText("Column name").closest("form")!);
-    expect(screen.getByLabelText("Column name")).toBeInTheDocument();
-    await user.clear(screen.getByLabelText("Column name"));
-    await user.type(screen.getByLabelText("Column name"), "Backlog{Enter}");
-    expect(screen.getByRole("region", { name: "Backlog column" })).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Rename Backlog" }));
-    await user.type(screen.getByLabelText("Column name"), " discarded{Escape}");
-    expect(screen.getByRole("region", { name: "Backlog column" })).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Rename Backlog" }));
-    await user.click(screen.getByRole("button", { name: "Cancel rename" }));
+    const fetcher = vi.mocked(fetch);
+    await user.click(await screen.findByRole("heading", { name: "Ideas", level: 2 }));
+    const name = () => screen.getByRole("textbox", { name: "Column name" });
+    expect(name()).toHaveFocus();
+    expect(name()).toHaveValue("Ideas");
+    expect(screen.queryByRole("button", { name: /^Rename / })).not.toBeInTheDocument();
+    const calls = fetcher.mock.calls.length;
+    await user.clear(name());
+    await user.type(name(), "  {Enter}");
+    expect(screen.getByRole("heading", { name: "Ideas", level: 2 })).toHaveFocus();
+    await user.click(screen.getByRole("heading", { name: "Ideas", level: 2 }));
+    await user.type(name(), " discarded{Escape}");
+    expect(screen.getByRole("heading", { name: "Ideas", level: 2 })).toHaveFocus();
+    expect(fetcher.mock.calls.length).toBe(calls);
+
+    await user.keyboard("{Enter}");
+    await user.clear(name());
+    await user.type(name(), "Backlog{Enter}");
+    expect(await screen.findByRole("region", { name: "Backlog column" })).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Backlog", level: 2 })).toHaveFocus());
+    await user.click(screen.getByRole("heading", { name: "Backlog", level: 2 }));
+    await user.type(name(), " soon");
+    await user.click(document.body);
+    expect(await screen.findByRole("region", { name: "Backlog soon column" })).toBeInTheDocument();
+    expect(fetcher.mock.calls.length).toBe(calls + 2);
     expect(screen.getAllByRole("region", { name: / column$/ })).toHaveLength(5);
   });
   it("deletes intended cards and exposes an empty-column state", async () => {
     const user = userEvent.setup();
     render(<Home />);
-    await screen.findByRole("button", { name: "Rename Ideas" });
+    await screen.findByRole("heading", { name: "Ideas", level: 2 });
     const done = screen.getByRole("region", { name: "Done column" });
     for (const article of within(done).getAllByRole("article")) {
       await user.click(within(article).getByRole("button", { name: /^Delete / }));
@@ -237,7 +247,7 @@ describe("board interface", () => {
   it("keeps keyboard focus within the creation dialog in both directions", async () => {
     const user = userEvent.setup();
     render(<Home />);
-    await screen.findByRole("button", { name: "Rename Ideas" });
+    await screen.findByRole("heading", { name: "Ideas", level: 2 });
     await user.click(screen.getAllByRole("button", { name: "Add a card" })[0]);
     expect(screen.getByLabelText(/Title/)).toHaveFocus();
     const close = screen.getByRole("button", { name: "Close dialog" });

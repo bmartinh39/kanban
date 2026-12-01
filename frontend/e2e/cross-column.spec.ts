@@ -51,7 +51,7 @@ async function pointerSlot(page: Page, index: number) {
 
 test.beforeEach(async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "Rename Ideas", exact: true }).click();
+  await page.getByRole("heading", { name: "Ideas", level: 2, exact: true }).click();
   await page.keyboard.press("Escape");
 });
 
