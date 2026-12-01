@@ -252,7 +252,7 @@ export default function Home() {
         <div className="board-label"><LayoutGrid size={19} aria-hidden="true" /><h1>Project board</h1></div>
         <span className="save-status" aria-live="polite">{saveStatus}</span>
         <button className="primary-button add-list" aria-disabled={busy || activeId !== null} onClick={openAddList}>
-          Add list <Plus size={16} aria-hidden="true" />
+          <Plus size={16} aria-hidden="true" /> Add list
         </button>
       </div>
       {storage.error && <div className="storage-error">

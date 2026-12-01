@@ -40,7 +40,7 @@ button svg { flex-shrink: 0; }
 .app-shell main { margin: var(--workspace-gap) calc(var(--assistant-width) + var(--gutter) + var(--workspace-gap)) var(--workspace-gap) var(--gutter); padding: 14px; background: var(--board); border: 1px solid var(--line); border-radius: 14px; min-width: 0; }
 h1, h2 { font-family: var(--heading-font); }
 .board-toolbar { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; padding-bottom: 14px; }
-.board-toolbar .add-list { width: max-content; flex-shrink: 0; gap: 8px; margin-left: auto; padding: 9px 14px; }
+.board-toolbar .add-list { width: max-content; flex-shrink: 0; margin-left: auto; padding: 9px 14px; }
 .board-label { display: flex; align-items: center; gap: 9px; }
 .board-label > svg { color: var(--accent); }
 .board-label h1 { font-size: clamp(19px, 2vw, 26px); font-weight: 800; letter-spacing: -.6px; margin: 0; }
@@ -227,7 +227,7 @@ dialog .list-name-field input { margin-bottom: 0; padding-left: 32px; }
 .form-error { color: var(--danger); font-size: 12px; line-height: 1.5; margin: 0 0 12px; overflow-wrap: anywhere; }
 .column-header:has(.rename-error) { flex-wrap: wrap; height: auto; min-height: 63px; padding-bottom: 8px; }
 .rename-error { flex-basis: 100%; order: 10; margin: 0; }
-.primary-button, .secondary-button { border-radius: 7px; padding: 11px 16px; font-size: 12px; display: flex; align-items: center; justify-content: center; gap: 14px; }
+.primary-button, .secondary-button { border-radius: 7px; padding: 11px 16px; font-size: 12px; display: flex; align-items: center; justify-content: center; gap: 8px; }
 .primary-button { background: var(--accent); border: 1px solid var(--accent); color: var(--page); font-weight: 750; }
 .primary-button:hover:not(:disabled) { background: var(--accent-hover); }
 .secondary-button { background: transparent; border: 1px solid #566171; color: var(--text); }
