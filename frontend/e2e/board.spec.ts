@@ -106,6 +106,44 @@ test("traps dialog focus and closes through the close button", async ({ page }) 
   await expect(dialog).toHaveCount(0);
 });
 
+test("sets a priority while creating a card and saves it with the card (issue #58)", async ({ page, boardState }, info) => {
+  const column = page.getByRole("region", { name: "Planned column", exact: true });
+  await column.getByRole("button", { name: "Add a card" }).click();
+  const dialog = page.getByRole("dialog", { name: "Add a card" });
+  await page.getByLabel(/Title/).fill("Prioritized task");
+  const priority = dialog.getByRole("button", { name: "Priority: None" });
+  await expect(priority).toHaveText("No priority");
+  const menu = page.getByRole("menu", { name: "Priority" });
+  if (info.project.name === "mobile") {
+    await priority.tap();
+    await menu.getByRole("menuitemradio", { name: "High" }).tap();
+  } else {
+    // Escape closes only the menu, never the dialog with its draft.
+    await priority.click();
+    await page.keyboard.press("Escape");
+    await expect(menu).toBeHidden();
+    await expect(dialog).toBeVisible();
+    await priority.focus();
+    await page.keyboard.press("Enter");
+    await expect(menu.getByRole("menuitemradio", { name: "No priority" })).toBeFocused();
+    for (let i = 0; i < 3; i++) await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("Enter");
+  }
+  // Choosing closes only the menu; the dialog keeps the draft and focus returns to the field.
+  await expect(menu).toBeHidden();
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Priority: High" })).toBeFocused();
+  await expect(page.getByLabel(/Title/)).toHaveValue("Prioritized task");
+  expect(boardState.revision).toBe(0);
+
+  await dialog.getByRole("button", { name: "Add card", exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  const card = column.getByRole("article", { name: "Prioritized task" });
+  await expect(card.getByRole("button", { name: "Priority for Prioritized task: High" })).toBeVisible();
+  expect(boardState.revision).toBe(1);
+  expect(boardState.columns.find(list => list.id === "planned")!.cards.at(-1)).toMatchObject({ title: "Prioritized task", priority: "high" });
+});
+
 test("renames a column, rejects a blank name, and cancels edits", async ({ page }) => {
   await page.getByRole("button", { name: "Rename Ideas", exact: true }).click();
   await page.getByRole("textbox", { name: "Column name", exact: true }).fill("  ");

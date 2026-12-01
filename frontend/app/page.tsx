@@ -7,7 +7,7 @@ import { Bot, Columns3, LayoutGrid, Plus } from "lucide-react";
 import { columnCoordinates } from "./keyboard-coordinates";
 import { boardCollisionDetection } from "./drag-collision";
 import { createDragAnnouncements, getCardMove, getListMove } from "./drag-announcements";
-import { boardReducer, type BoardCommand, type Card, type Column } from "./board-state";
+import { boardReducer, type BoardCommand, type Card, type CardPriority, type Column } from "./board-state";
 import { useBoard } from "./use-board";
 import { AssistantChat } from "./assistant-chat";
 import { DeleteCardDialog, DeleteListDialog } from "./delete-list-dialog";
@@ -150,8 +150,8 @@ export default function Home() {
     });
     addTrigger.current?.focus();
   }
-  async function addCard(columnId: string, id: string, title: string, details: string) {
-    const error = await saveCommand({ type: "add", columnId, card: { id, title, details } });
+  async function addCard(columnId: string, id: string, title: string, details: string, priority?: CardPriority) {
+    const error = await saveCommand({ type: "add", columnId, card: priority ? { id, title, details, priority } : { id, title, details } });
     if (!error) closeDialog();
     return error;
   }
@@ -311,7 +311,7 @@ export default function Home() {
     {addingColumn && <AddItemDialog
       columnName={addingColumn.name}
       onClose={closeDialog}
-      onAdd={(id, title, details) => addCard(addingColumn.id, id, title, details)}
+      onAdd={(id, title, details, _color, priority) => addCard(addingColumn.id, id, title, details, priority)}
     />}
     {addingList && <AddItemDialog defaultColor={nextListColor(savedBoard.length)} onClose={closeDialog} onAdd={(listId, name, _details, color) => createList(listId, name, color)} />}
     {deletingCard && <DeleteCardDialog card={deletingCard.card} onClose={cancelDelete} onDelete={() => deleteCard(deletingCard)} />}

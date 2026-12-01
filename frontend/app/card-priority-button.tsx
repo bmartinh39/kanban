@@ -1,8 +1,8 @@
-import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Check, ChevronDown, CircleAlert, Plus, SignalHigh, SignalLow, SignalMedium } from "lucide-react";
 import { cardPriorities, type Card, type CardPriority } from "./board-state";
 
-const priorityLabels: Record<CardPriority, string> = { low: "Low", medium: "Medium", high: "High", urgent: "Urgent" };
+export const priorityLabels: Record<CardPriority, string> = { low: "Low", medium: "Medium", high: "High", urgent: "Urgent" };
 const priorityOptions: readonly (CardPriority | null)[] = [null, ...cardPriorities];
 
 const priorityIcons = { low: SignalLow, medium: SignalMedium, high: SignalHigh, urgent: CircleAlert };
@@ -14,18 +14,23 @@ export function PriorityLabel({ priority }: { priority?: CardPriority }) {
   return <span className="priority-label" aria-hidden="true"><Icon size={15} strokeWidth={3} />{priorityLabels[priority]}</span>;
 }
 
-export function CardPriorityButton({ card, busy, onChange }: {
-  card: Card;
-  busy: boolean;
-  onChange: (priority: CardPriority | null) => Promise<void>;
+const priorityName = (priority?: CardPriority) => priority ? priorityLabels[priority] : "None";
+
+/** A button that opens the priority menu; used on cards and in the add-card dialog (issue #58). */
+export function PriorityMenuButton({ id, priority, name, disabled, className, onChoose, children }: {
+  id?: string;
+  priority?: CardPriority;
+  /** Names the button (followed by the current level) and its menu. */
+  name: string;
+  disabled: boolean;
+  className: string;
+  onChoose: (priority: CardPriority | null) => void;
+  children: ReactNode;
 }) {
   const menuId = useId();
   const trigger = useRef<HTMLButtonElement>(null);
   const popup = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
-  const [pendingPriority, setPendingPriority] = useState<CardPriority | null>();
-  const priority = pendingPriority === undefined ? card.priority : pendingPriority ?? undefined;
-  const disabled = busy || pendingPriority !== undefined;
 
   useLayoutEffect(() => {
     if (!open) return;
@@ -70,32 +75,49 @@ export function CardPriorityButton({ card, busy, onChange }: {
     options[next].focus();
   }
 
-  async function choose(next: CardPriority | null) {
+  function choose(next: CardPriority | null) {
     popup.current?.hidePopover();
     trigger.current?.focus({ preventScroll: true });
-    if (disabled || next === (priority ?? null)) return;
-    setPendingPriority(next);
-    try { await onChange(next); }
-    finally { setPendingPriority(undefined); }
+    if (!disabled && next !== (priority ?? null)) onChoose(next);
   }
 
   return <>
-    <button type="button" ref={trigger} className="priority-bar" data-priority={priority} popoverTarget={menuId}
-      aria-label={`Priority for ${card.title}: ${priority ? priorityLabels[priority] : "None"}`}
+    <button type="button" id={id} ref={trigger} className={className} data-priority={priority} popoverTarget={menuId}
+      aria-label={`${name}: ${priorityName(priority)}`}
       aria-haspopup="menu" aria-expanded={open} aria-disabled={disabled} onClick={event => { if (disabled) event.preventDefault(); }}>
-      {priority ? <>
-        <PriorityLabel priority={priority} />
-        <ChevronDown className="priority-chevron" size={16} aria-hidden="true" />
-      </> : <span className="priority-add" aria-hidden="true"><Plus size={12} strokeWidth={2.6} />Priority</span>}
+      {children}
     </button>
-    <div id={menuId} ref={popup} className="priority-menu" popover="auto" role="menu" aria-label={`Priority for ${card.title}`}
+    <div id={menuId} ref={popup} className="priority-menu" popover="auto" role="menu" aria-label={name}
       onToggle={event => setOpen(event.newState === "open")} onKeyDown={handleMenuKey}>
       {priorityOptions.map(option => <button type="button" key={option ?? "none"} role="menuitemradio" tabIndex={-1}
-        aria-checked={(priority ?? null) === option} onClick={() => void choose(option)}>
+        aria-checked={(priority ?? null) === option} onClick={() => choose(option)}>
         <span className="priority-swatch" data-priority={option ?? undefined} aria-hidden="true" />
         {option === null ? "No priority" : priorityLabels[option]}
         {(priority ?? null) === option && <Check size={14} aria-hidden="true" />}
       </button>)}
     </div>
   </>;
+}
+
+export function CardPriorityButton({ card, busy, onChange }: {
+  card: Card;
+  busy: boolean;
+  onChange: (priority: CardPriority | null) => Promise<void>;
+}) {
+  const [pendingPriority, setPendingPriority] = useState<CardPriority | null>();
+  const priority = pendingPriority === undefined ? card.priority : pendingPriority ?? undefined;
+
+  async function choose(next: CardPriority | null) {
+    setPendingPriority(next);
+    try { await onChange(next); }
+    finally { setPendingPriority(undefined); }
+  }
+
+  return <PriorityMenuButton priority={priority} name={`Priority for ${card.title}`} className="priority-bar"
+    disabled={busy || pendingPriority !== undefined} onChoose={next => void choose(next)}>
+    {priority ? <>
+      <PriorityLabel priority={priority} />
+      <ChevronDown className="priority-chevron" size={16} aria-hidden="true" />
+    </> : <span className="priority-add" aria-hidden="true"><Plus size={12} strokeWidth={2.6} />Priority</span>}
+  </PriorityMenuButton>;
 }

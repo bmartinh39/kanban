@@ -1,5 +1,7 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
-import { Plus, X } from "lucide-react";
+import { ChevronDown, Plus, X } from "lucide-react";
+import type { CardPriority } from "./board-state";
+import { PriorityMenuButton, priorityLabels } from "./card-priority-button";
 import { fieldCharacterLimit } from "./limits";
 import { ListColorPicker } from "./list-color-picker";
 
@@ -9,14 +11,14 @@ type AddItemDialogProps = {
   /** The preselected dot color when creating a list. */
   defaultColor?: string;
   onClose: () => void;
-  /** Saves with a stable ID; resolves to an error message, or null once saved. `color` is set for lists. */
-  onAdd: (id: string, title: string, details: string, color: string) => Promise<string | null>;
+  /** Saves with a stable ID; resolves to an error message, or null once saved. `color` is set for lists, `priority` for cards. */
+  onAdd: (id: string, title: string, details: string, color: string, priority?: CardPriority) => Promise<string | null>;
 };
 
-/** Keeps Tab focus inside the modal. */
+/** Keeps Tab focus inside the modal; the priority menu's items are reached with arrow keys instead. */
 function trapFocus(event: KeyboardEvent<HTMLDialogElement>) {
   if (event.key !== "Tab") return;
-  const controls = event.currentTarget.querySelectorAll<HTMLElement>(":is(button, input, textarea):not(:disabled)");
+  const controls = event.currentTarget.querySelectorAll<HTMLElement>(":is(button, input, textarea):not(:disabled, [tabindex='-1'])");
   const first = controls[0];
   const last = controls[controls.length - 1];
   if (event.shiftKey && document.activeElement === first) {
@@ -38,6 +40,7 @@ export function AddItemDialog({ columnName, defaultColor = "", onClose, onAdd }:
   const [title, setTitle] = useState("");
   const [details, setDetails] = useState("");
   const [color, setColor] = useState(defaultColor);
+  const [priority, setPriority] = useState<CardPriority>();
   const errorId = useId();
   const titleId = useId();
   const dialog = useRef<HTMLDialogElement>(null);
@@ -55,7 +58,7 @@ export function AddItemDialog({ columnName, defaultColor = "", onClose, onAdd }:
     setSaving(true);
     setError("");
     // The dialog stays open with its draft until the save is confirmed.
-    const failure = await onAdd(id, title, details, color);
+    const failure = await onAdd(id, title, details, color, priority);
     if (failure) {
       setSaving(false);
       setError(failure);
@@ -99,6 +102,13 @@ export function AddItemDialog({ columnName, defaultColor = "", onClose, onAdd }:
           maxLength={fieldCharacterLimit}
           rows={4}
         />
+        <label htmlFor="card-priority">Priority <span className="optional-label">Optional</span></label>
+        <PriorityMenuButton id="card-priority" priority={priority} name="Priority" className="priority-select" disabled={saving}
+          onChoose={next => setPriority(next ?? undefined)}>
+          <span className="priority-swatch" data-priority={priority} aria-hidden="true" />
+          {priority ? priorityLabels[priority] : "No priority"}
+          <ChevronDown size={16} aria-hidden="true" />
+        </PriorityMenuButton>
       </>}
       {error && <p role="alert" id={errorId} className="form-error">{error}</p>}
       <div className="dialog-actions">

@@ -205,6 +205,15 @@ dialog .list-name-field input { margin-bottom: 0; padding-left: 32px; }
 .color-swatches { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
 .color-swatches button { width: 26px; height: 26px; padding: 0; border: 0; border-radius: 6px; box-shadow: inset 0 0 0 1px #0003; }
 .color-swatches button[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--panel), 0 0 0 4px var(--text); }
+/* Priority in the add-card dialog (issue #58): a field-styled trigger for the card priority menu. */
+.priority-select {
+  display: flex; align-items: center; gap: 9px; width: 100%; margin-bottom: 20px; padding: 12px;
+  border: 1px solid #424b59; border-radius: 7px; background: var(--raised); color: var(--text);
+  font-size: 13px; text-align: start; outline-offset: 2px;
+}
+.priority-select:not([data-priority]) { color: var(--muted); }
+.priority-select svg { margin-inline-start: auto; color: var(--muted); }
+.priority-select:is(:hover, [aria-expanded="true"]) { border-color: #5a6475; }
 .optional-label, .required-label { font-size: 10px; font-weight: 400; color: var(--muted); }
 .dialog-actions { display: flex; justify-content: flex-end; gap: 10px; padding-top: 5px; }
 .form-error { color: var(--danger); font-size: 12px; line-height: 1.5; margin: 0 0 12px; overflow-wrap: anywhere; }
