@@ -116,12 +116,23 @@ describe("board interface", () => {
     await user.click(screen.getByRole("button", { name: "Coral" }));
     expect(screen.getByRole("button", { name: "Coral" })).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByRole("button", { name: "Green" })).toHaveAttribute("aria-pressed", "false");
+    // The wheel stays collapsed behind the Custom color swatch until it is opened (issue #59).
+    const custom = screen.getByRole("button", { name: "Custom color" });
     const wheel = screen.getByRole("slider", { name: "Color wheel" });
+    expect(custom).toHaveAttribute("aria-expanded", "false");
+    expect(wheel.parentElement).toHaveAttribute("inert");
+    await user.click(custom);
+    expect(custom).toHaveAttribute("aria-expanded", "true");
+    expect(wheel.parentElement).not.toHaveAttribute("inert");
     wheel.focus();
     await user.keyboard("{ArrowRight}{Shift>}{ArrowDown}{/Shift}");
     // Coral sits at hue 352; turning the wheel and lowering saturation leaves the swatches.
     expect(wheel).toHaveAttribute("aria-valuetext", "Hue 357 degrees, saturation 65 percent");
     expect(screen.getByRole("button", { name: "Coral" })).toHaveAttribute("aria-pressed", "false");
+    // Collapsing keeps the custom color, shown on the Custom color swatch.
+    await user.click(custom);
+    expect(custom).toHaveAttribute("aria-expanded", "false");
+    expect(custom).toHaveClass("is-selected");
     await user.type(screen.getByLabelText(/List name/), "Blocked{Enter}");
     const list = await screen.findByRole("region", { name: "Blocked column" });
     const fetcher = vi.mocked(fetch);

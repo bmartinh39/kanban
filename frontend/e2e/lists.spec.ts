@@ -230,7 +230,16 @@ test("creates a list with a color picked on the wheel and keeps it after reload 
   await page.getByRole("button", { name: "Add list", exact: true }).click();
   const dialog = page.getByRole("dialog");
   const wheel = dialog.getByRole("slider", { name: "Color wheel" });
+  const custom = dialog.getByRole("button", { name: "Custom color" });
   await expect(dialog.getByRole("button", { name: "Green" })).toHaveAttribute("aria-pressed", "true");
+  // The wheel is collapsed and out of the Tab order until the Custom color swatch opens it (issue #59).
+  const collapsedHeight = (await dialog.boundingBox())!.height;
+  await custom.focus();
+  await page.keyboard.press("Tab");
+  await expect(dialog.getByRole("button", { name: "Cancel", exact: true })).toBeFocused();
+  await custom.click();
+  await expect(custom).toHaveAttribute("aria-expanded", "true");
+  await expect.poll(async () => (await dialog.boundingBox())!.height).toBeGreaterThan(collapsedHeight + 140);
   await page.screenshot({ path: info.outputPath("list-color-dialog.png") });
   // The right edge of the wheel is hue 90 at full saturation.
   const box = (await wheel.boundingBox())!;
@@ -238,6 +247,9 @@ test("creates a list with a color picked on the wheel and keeps it after reload 
   await expect(wheel).toHaveAttribute("aria-valuetext", /^Hue 9\d degrees, saturation 9\d percent$/);
   await expect(dialog.getByRole("button", { name: "Green" })).toHaveAttribute("aria-pressed", "false");
   const preview = await dialog.locator(".list-name-field .status-dot").evaluate(element => getComputedStyle(element).backgroundColor);
+  await custom.click();
+  await expect.poll(async () => (await dialog.boundingBox())!.height).toBeCloseTo(collapsedHeight, 0);
+  await expect(custom).toHaveCSS("background-color", preview);
   await dialog.getByLabel(/List name/).fill("Blocked");
   await dialog.getByRole("button", { name: "Create list", exact: true }).click();
   await expect(dialog).toHaveCount(0);
