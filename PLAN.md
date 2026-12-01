@@ -14,4 +14,3 @@ For a new multi-phase task, add a short section here with checkbox phases and su
 ## Known maintenance
 
 - The development dependency audit has reported moderate advisories in transitive lint dependencies; the production audit was clean. Recheck when upgrading tooling.
-- `npm run lint` reports an unused `GripVertical` import warning.

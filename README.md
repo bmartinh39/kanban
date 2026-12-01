@@ -4,15 +4,18 @@ A single-board Next.js app starting with five renameable lists, list/card creati
 
 Requires Node.js 24.11+ and npm.
 
-Use Add list to create a stage. Each list has a delete icon and asks for confirmation before deleting the list and its cards, using a desktop dialog or mobile bottom sheet.
-
 ```powershell
 cd frontend
 npm ci
 npm run dev
 ```
 
-Open http://localhost:3000. Drag a card by its top-left corner, or press and hold that corner before dragging on touch screens. With the corner focused, use Space to pick up or drop the card, Left/Right to change columns, Up/Down to choose a position, and Escape to cancel. Use the center of the strip to set priority and the right corner to delete the card. Changes save automatically. Conflicting saves reload the latest board for review. Other tabs refresh on reload.
+Open http://localhost:3000. Changes save automatically. Conflicting saves reload the latest board for review; other tabs refresh on reload.
+
+- Cards: add one with a title, optional details, and an optional priority (Low, Medium, High, Urgent). Click the title or details to edit in place; Enter in the title, Ctrl/Cmd+Enter in the details, or clicking away saves, and Escape cancels. The bar along the top sets priority; its right corner deletes the card after confirmation.
+- Moving cards: drag from the free space around a card's text, or press and hold anywhere on it on touch screens. With a card focused, Space picks it up or drops it, Left/Right change columns, Up/Down choose a position, and Escape cancels.
+- Lists: Add list creates one with a name and a color from ten swatches, or the rainbow swatch for a custom color on a wheel. Click a list's name to rename it. The delete icon asks for confirmation before deleting the list and its cards.
+- Moving lists: drag a list by the free space in its header, or long-press the header on touch screens. With the header focused, Space and the arrow keys move it.
 
 `npm run dev` and `npm start` run migrations and seed dummy data once. `DATABASE_PATH` defaults to `./data/kanban.sqlite`. An empty saved board is never reseeded. Keep database files out of Git.
 
