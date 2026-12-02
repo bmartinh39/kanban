@@ -1,6 +1,7 @@
 import { vi } from "vitest";
 import { initialBoard } from "../app/board-state";
 import { applyCommands, type BoardSnapshot } from "../app/board-commands";
+import { workspaceOf } from "../app/assistant-commands";
 
 export function controlledBoard(assistant = vi.fn()) {
   let snapshot: BoardSnapshot = { columns: structuredClone(initialBoard), revision: 0 };
@@ -14,7 +15,7 @@ export function controlledBoard(assistant = vi.fn()) {
     }
     const result = await assistant(url, options);
     if (!result.ok) return result;
-    return Response.json({ ...await result.json(), revision: JSON.parse(options!.body as string).revision });
+    return Response.json({ workspace: workspaceOf(snapshot.columns), ...await result.json(), revision: JSON.parse(options!.body as string).revision });
   });
   vi.stubGlobal("fetch", fetcher);
   return fetcher;

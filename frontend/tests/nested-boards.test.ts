@@ -148,4 +148,32 @@ describe("nested boards (issue #76)", () => {
     expect(nested.revision).toBe(4);
     expect((await GET(new Request("http://localhost/api/board")).json()).columns[0].cards[0].boardId).toBe("b1");
   });
+
+  it("outlines every board for the assistant with paths, list names and card titles only (issue #78)", () => {
+    const repo = nest();
+    const { snapshot, workspace } = repo.assistantView("b2");
+    expect(snapshot).toEqual(repo.read("b2"));
+    expect(workspace.current).toBe("b2");
+    expect(workspace.boards.map(board => [board.id, board.path, board.cardId])).toEqual([
+      ["main", ["Project board"], undefined],
+      ["b1", ["Project board", initialBoard[0].cards[0].title], "c1"],
+      ["b2", ["Project board", initialBoard[0].cards[0].title, "n1"], "n1"],
+    ]);
+    expect(workspace.boards[0].columns[0].cards[0]).toEqual({ id: "c1", title: initialBoard[0].cards[0].title, boardId: "b1" });
+    expect(workspace.boards[1].columns).toEqual([{ id: "l1", name: "l1", lane: 0, cards: [{ id: "n1", title: "n1", boardId: "b2" }] }]);
+    expect(JSON.stringify(workspace)).not.toContain(initialBoard[0].cards[0].details);
+    expect(repo.assistantView().workspace.current).toBe("main");
+  });
+
+  it("creates a board and its lists in one batch from another board, and rejects unknown boards (issue #78)", () => {
+    const repo = boardRepository(db);
+    const saved = repo.mutate(0, [
+      { type: "create-board", cardId: "c2", boardId: "fresh" },
+      { ...list("guests"), boardId: "fresh" },
+    ]);
+    expect(saved.columns).toEqual(repo.read().columns);
+    expect(repo.read("fresh").columns.map(column => column.id)).toEqual(["guests"]);
+    expect(() => repo.mutate(saved.revision, [{ ...list("lost"), boardId: "missing" }])).toThrow("The target board no longer exists.");
+    expect(repo.read().revision).toBe(saved.revision);
+  });
 });

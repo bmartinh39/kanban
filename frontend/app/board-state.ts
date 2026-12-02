@@ -9,7 +9,8 @@ export type Card = { id: string; title: string; details: string; priority?: Card
 export type Column = { id: string; name: string; color: string; lane: number; cards: Card[] };
 /** A board change; the board API validates and saves these against a revision. */
 export type BoardCommand =
-  | { type: "create-list"; listId: string; name: string; color: string; lane: number }
+  /** `boardId` puts the list on another board; only the server applies those (issue #78). */
+  | { type: "create-list"; listId: string; name: string; color: string; lane: number; boardId?: string }
   | { type: "delete-list"; columnId: string }
   /** Moves a list to position `index` among the other lists of `lane` (issue #53). */
   | { type: "move-list"; columnId: string; lane: number; index: number }

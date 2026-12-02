@@ -14,7 +14,7 @@ import { BoardHeader } from "./board-header";
 import { boardHref, openInPlace } from "./board-links";
 import { AssistantChat } from "./assistant-chat";
 import { DeleteCardDialog, DeleteListDialog } from "./delete-list-dialog";
-import { prepareActions, type AssistantPlan } from "./assistant-commands";
+import { prepareActions, type AssistantPlan, type AssistantWorkspace } from "./assistant-commands";
 import { AddItemDialog } from "./add-item-dialog";
 import { BoardColumn, BoardLane, ListDragPreview } from "./board-column";
 import { shortestLane, visibleLanes } from "./board-lanes";
@@ -62,8 +62,8 @@ export default function Home() {
     }
   }
   // The batch is saved against the revision it was planned for; a changed board is rejected, never merged.
-  async function applyAssistant(snapshot: Column[], plan: AssistantPlan, revision: number) {
-    const { actions, message } = prepareActions(snapshot, plan, laneCount);
+  async function applyAssistant(workspace: AssistantWorkspace, plan: AssistantPlan, revision: number) {
+    const { actions, message } = prepareActions(workspace, plan, laneCount);
     await storage.save(actions, revision);
     return message;
   }
@@ -389,7 +389,6 @@ export default function Home() {
         onCloseDrawer={() => setAssistantOpen(false)}
         collapsed={assistantCollapsed}
         onCollapse={() => collapseAssistant(true, () => assistantLauncher.current?.focus())}
-        board={board}
         boardId={path?.at(-1)!.boardId}
         revision={storage.snapshot.revision}
         disabled={busy}

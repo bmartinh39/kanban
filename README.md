@@ -24,7 +24,7 @@ Copy `frontend/.env.example` to `frontend/.env.local` to configure AI. Set `AI_P
 
 AI needs outbound HTTPS from the Node.js server. If it cannot reach the provider, restart the server in an environment with internet access; loading the board alone does not verify AI connectivity.
 
-The assistant works on the board in view. It can create, edit, and move cards, and create, rename, or delete lists. List deletion always asks for confirmation, including empty lists; Cancel leaves the whole request unapplied. To add cards to a newly created list, send a follow-up request. Providers implement `AssistantProvider.generatePlan`; current OpenAI/OpenRouter protocols live in `app/server/assistant/`. Proposals use the saved board revision and commit atomically. Recent chat and board content go to the selected provider with `store: false`; upstream retention depends on the provider.
+The assistant works on any board, by title or full path ("Project board > Wedding"); the board in view is the default. It can create, edit, and move cards (also between boards), give a card its own board, and create, rename, or delete lists. List deletion always asks for confirmation, including empty lists; Cancel leaves the whole request unapplied. One request can build a board, its lists and their cards. Providers implement `AssistantProvider.generatePlan`; current OpenAI/OpenRouter protocols live in `app/server/assistant/`. Proposals use the saved board revision and commit atomically. Recent chat and board content go to the selected provider with `store: false`; upstream retention depends on the provider.
 
 For which checks to run, see [TESTING.md](TESTING.md); CI runs the full suite on pull requests. During development, from `frontend`:
 

@@ -2,10 +2,9 @@
 
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
 import { Bot, PanelRightClose, Send, X } from "lucide-react";
-import { boundedHistory, parsePlan, prepareActions, type AssistantPlan, type ChatMessage } from "./assistant-commands";
+import { boundedHistory, isRecord, parsePlan, prepareActions, type AssistantPlan, type AssistantWorkspace, type ChatMessage, type DeletedList } from "./assistant-commands";
 import { chatMessageCharacterLimit } from "./limits";
 import { DeleteListDialog } from "./delete-list-dialog";
-import type { Column } from "./board-state";
 import { validRevision } from "./board-commands";
 
 const mobileViewport = "(max-width: 700px)";
@@ -16,13 +15,13 @@ function subscribeToViewport(onChange: () => void) {
   return () => query.removeEventListener("change", onChange);
 }
 
-export function AssistantChat({ drawerOpen, onCloseDrawer, collapsed, onCollapse, board, boardId, revision, disabled, onRefresh, onApply }: { drawerOpen: boolean; onCloseDrawer: () => void; collapsed: boolean; onCollapse: () => void; board: Column[]; /** The board in view; none is the default board. */ boardId?: string; revision: number; disabled: boolean; onRefresh: () => void; onApply: (snapshot: Column[], plan: AssistantPlan, revision: number) => Promise<string> }) {
+export function AssistantChat({ drawerOpen, onCloseDrawer, collapsed, onCollapse, boardId, revision, disabled, onRefresh, onApply }: { drawerOpen: boolean; onCloseDrawer: () => void; collapsed: boolean; onCollapse: () => void; /** The board in view; none is the default board. */ boardId?: string; revision: number; disabled: boolean; onRefresh: () => void; onApply: (workspace: AssistantWorkspace, plan: AssistantPlan, revision: number) => Promise<string> }) {
   const mobile = useSyncExternalStore(subscribeToViewport, () => window.matchMedia(mobileViewport).matches, () => false);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [confirmation, setConfirmation] = useState<{ columns: Column[]; batch: boolean; resolve: (confirmed: boolean) => void } | null>(null);
+  const [confirmation, setConfirmation] = useState<{ columns: DeletedList[]; batch: boolean; resolve: (confirmed: boolean) => void } | null>(null);
   const drawer = useRef<HTMLDialogElement>(null);
   const composer = useRef<HTMLTextAreaElement>(null);
   const log = useRef<HTMLDivElement>(null);
@@ -47,7 +46,6 @@ export function AssistantChat({ drawerOpen, onCloseDrawer, collapsed, onCollapse
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (!draft.trim() || busy || disabled) return;
-    const snapshot = board;
     const conversation: ChatMessage[] = [...messages, { role: "user", content: draft.trim() }];
     setMessages(conversation);
     setDraft("");
@@ -66,7 +64,10 @@ export function AssistantChat({ drawerOpen, onCloseDrawer, collapsed, onCollapse
       if (!response.ok) throw new Error(result.error || "The assistant is unavailable. Try again.");
       if (!validRevision(result.revision) || result.revision !== revision) throw new Error("The board changed while I was thinking. Send your request again. No changes were made.");
       const plan = parsePlan(result);
-      const { deletedLists } = prepareActions(snapshot, plan);
+      // The server's outline of every board at this revision; the plan is resolved against it (issue #78).
+      if (!isRecord(result.workspace) || !Array.isArray(result.workspace.boards)) throw new Error("The assistant returned an invalid response. No changes were made.");
+      const workspace = result.workspace as AssistantWorkspace;
+      const { deletedLists } = prepareActions(workspace, plan);
       if (deletedLists.length) {
         const confirmed = await new Promise<boolean>(resolve => setConfirmation({ columns: deletedLists, batch: plan.operations.some(operation => operation.type !== "delete-list"), resolve }));
         if (controller.signal.aborted) return;
@@ -75,7 +76,7 @@ export function AssistantChat({ drawerOpen, onCloseDrawer, collapsed, onCollapse
           return;
         }
       }
-      const message = await onApply(snapshot, plan, result.revision);
+      const message = await onApply(workspace, plan, result.revision);
       setMessages([...conversation, { role: "assistant", content: message }]);
     } catch (error) {
       if (!controller.signal.aborted) {

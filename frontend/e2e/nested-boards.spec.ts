@@ -1,9 +1,12 @@
 import { expect, test as base, type Page } from "@playwright/test";
 import { initialBoard, type Column } from "../app/board-state";
 import { applyWorkspaceCommands, type BoardSnapshot, type Workspace } from "../app/board-commands";
+import type { AssistantWorkspace } from "../app/assistant-commands";
+import { assistantPanel, revealAssistant } from "./assistant-controls";
 
 // A controlled workspace (issue #77) that applies saves with the server's own rules; no shared database.
-const test = base.extend<{ workspace: { boards: Workspace; revision: number } }>({
+type ControlledWorkspace = { boards: Workspace; revision: number; outline?: (current: string) => AssistantWorkspace };
+const test = base.extend<{ workspace: ControlledWorkspace }>({
   workspace: async ({}, provide) => { await provide({ boards: new Map([["main", { cardId: null, columns: structuredClone(initialBoard) }]]), revision: 0 }); },
   page: async ({ page, workspace }, provide) => {
     const snapshot = (id: string): BoardSnapshot => {
@@ -21,6 +24,12 @@ const test = base.extend<{ workspace: { boards: Workspace; revision: number } }>
         owned.has(card.id) ? { ...card, boardId: owned.get(card.id) } : card) }));
       return path.length > 1 ? { columns, revision: workspace.revision, path } : { columns, revision: workspace.revision };
     };
+    // What the server sends the assistant with each plan (issue #78): every board's lists and card titles.
+    workspace.outline = current => ({ current, boards: [...workspace.boards].map(([id, board]) => {
+      const { columns, path } = snapshot(id);
+      return { id, path: path?.map(item => item.title) ?? ["Project board"], ...(board.cardId && { cardId: board.cardId }),
+        columns: columns.map(({ id, name, lane, cards }) => ({ id, name, lane, cards: cards.map(({ id, title, boardId }) => boardId ? { id, title, boardId } : { id, title }) })) };
+    }) });
     await page.route(/\/api\/board(\/actions)?(\?.*)?$/, async route => {
       const url = new URL(route.request().url());
       const id = url.searchParams.get("board") ?? "main";
@@ -140,4 +149,36 @@ test("the assistant keeps its draft while moving between boards", async ({ page 
   await expect(draft).toHaveValue("Plan the guest list");
   await breadcrumb(page).getByRole("link", { name: "Project board" }).first().click();
   await expect(draft).toHaveValue("Plan the guest list");
+});
+
+test("the assistant builds a board with a list and a card in one request, then deletes the list after naming its board (issue #78)", async ({ page, workspace }) => {
+  const operation = (fields: Record<string, unknown>) => ({ type: "create", board: null, list: null, sourceBoard: null, sourceList: null, card: null, title: null, details: null, ...fields });
+  const replies = [
+    [operation({ type: "create-board", card: "Rethink the welcome email" }), operation({ type: "create-list", board: "Rethink the welcome email", title: "Drafts" }),
+      operation({ board: "Rethink the welcome email", list: "Drafts", title: "Subject line" })],
+    [operation({ type: "delete-list", board: "Rethink the welcome email", list: "Drafts" })],
+  ];
+  await page.route("**/api/assistant", route => route.fulfill({ json: {
+    message: "Done", operations: replies.shift(), revision: route.request().postDataJSON().revision, workspace: workspace.outline!("main"),
+  } }));
+  await page.goto("/");
+  await revealAssistant(page);
+  const panel = assistantPanel(page);
+  const ask = async (text: string) => {
+    await panel.getByLabel("What would you like to change?").fill(text);
+    await panel.getByRole("button", { name: "Send" }).click();
+  };
+  await ask("Give the welcome email a board with a Drafts list and a Subject line card");
+  await expect(panel.getByRole("log")).toContainText('Created a board for "Rethink the welcome email".');
+  await expect(panel.getByRole("log")).toContainText('Created list "Drafts" on "Rethink the welcome email".');
+  await expect(panel.getByRole("log")).toContainText('Created "Subject line" in Drafts on "Rethink the welcome email".');
+
+  await ask("Delete Drafts there");
+  const dialog = page.getByRole("dialog", { name: "Delete this list?" });
+  await expect(dialog).toContainText("Deleting Drafts on Project board > Rethink the welcome email also deletes its 1 card.");
+  await dialog.getByRole("button", { name: "Delete list", exact: true }).click();
+  await expect(panel.getByRole("log")).toContainText('Deleted list "Drafts" on "Rethink the welcome email" and its cards.');
+  if (await page.getByRole("button", { name: "Close assistant" }).isVisible()) await page.getByRole("button", { name: "Close assistant" }).click();
+  await card(page, "Rethink the welcome email").getByRole("link", { name: "Open board Rethink the welcome email" }).click();
+  await expect(page.getByRole("heading", { name: "This board is empty" })).toBeVisible();
 });

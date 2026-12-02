@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { revealAssistant } from "../e2e/assistant-controls";
 import type { BoardSnapshot } from "../app/board-commands";
+import { workspaceOf } from "../app/assistant-commands";
 
 test("assistant list changes persist only after confirmation through the real SQLite API", async ({ page }, info) => {
   const name = `Assistant list ${info.project.name}`;
@@ -14,7 +15,8 @@ test("assistant list changes persist only after confirmation through the real SQ
     { type: "delete-list", list: renamed, title: null },
   ];
   let turn = 0;
-  await page.route("**/api/assistant", route => route.fulfill({ json: { message: "Proposed", revision: route.request().postDataJSON().revision, operations: [{ ...operations[turn++], sourceList: null, card: null, details: null }] } }));
+  // Like the real server, the reply carries the saved board's outline (issue #78).
+  await page.route("**/api/assistant", async route => route.fulfill({ json: { workspace: workspaceOf((await read()).columns), message: "Proposed", revision: route.request().postDataJSON().revision, operations: [{ ...operations[turn++], sourceList: null, card: null, details: null }] } }));
   await page.goto("/");
   await revealAssistant(page);
   const input = page.getByLabel("What would you like to change?");
