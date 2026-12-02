@@ -9,6 +9,7 @@ import { getBoardRepository } from "../app/server/db";
 import { GET } from "../app/api/board/route";
 import { POST } from "../app/api/board/actions/route";
 import { initialBoard } from "../app/board-state";
+import { legacyDatabase } from "./legacy-database";
 
 vi.mock("../app/server/db", () => ({ getBoardRepository: vi.fn() }));
 
@@ -38,16 +39,9 @@ describe("nested boards (issue #76)", () => {
   it("migrates an existing database into top-level board main, keeping data, ids and revision", () => {
     db.close();
     const path = join(folder, "old.sqlite");
-    const old = new Database(path);
-    old.exec(`CREATE TABLE board_state (id INTEGER PRIMARY KEY CHECK (id = 1), revision INTEGER NOT NULL CHECK (revision >= 0));
-      CREATE TABLE columns (id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL, position INTEGER NOT NULL, color TEXT NOT NULL DEFAULT '#b0b9c8', lane INTEGER NOT NULL DEFAULT 0);
-      CREATE TABLE cards (id TEXT PRIMARY KEY NOT NULL, column_id TEXT NOT NULL REFERENCES columns(id), title TEXT NOT NULL, details TEXT NOT NULL DEFAULT '', position INTEGER NOT NULL, priority TEXT);
-      CREATE INDEX cards_column_position ON cards(column_id, position);
-      INSERT INTO board_state VALUES (1, 7);
-      INSERT INTO columns VALUES ('todo', 'To do', 0, '#79bdf0', 1), ('later', 'Later', 1, '#c08cf0', 0);
-      INSERT INTO cards VALUES ('x1', 'todo', 'First', 'Kept', 0, 'high'), ('x2', 'todo', 'Second', '', 1, NULL);
-      PRAGMA user_version = 5;`);
-    old.close();
+    legacyDatabase(path, 5, old => old.exec(`INSERT INTO board_state VALUES (1, 7);
+      INSERT INTO columns (id, name, position, color, lane) VALUES ('todo', 'To do', 0, '#79bdf0', 1), ('later', 'Later', 1, '#c08cf0', 0);
+      INSERT INTO cards (id, column_id, title, details, position, priority) VALUES ('x1', 'todo', 'First', 'Kept', 0, 'high'), ('x2', 'todo', 'Second', '', 1, NULL);`));
     db = openDatabase(path, true);
     expect(boardRepository(db).read()).toEqual({ revision: 7, columns: [
       { id: "todo", name: "To do", color: "#79bdf0", lane: 1, cards: [{ id: "x1", title: "First", details: "Kept", priority: "high" }, { id: "x2", title: "Second", details: "" }] },
