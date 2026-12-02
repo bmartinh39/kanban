@@ -458,6 +458,7 @@ test("announces sorting a new card using its title, renamed column, and position
   const liveRegion = page.getByRole("status").and(page.locator("[aria-live=assertive]"));
   await handle.press("Space");
   await expect(incoming).toHaveClass(/is-over/);
+  await expectKeyboardDropTarget(page);
   await expect(liveRegion).toHaveText("Picked up Write release notes in Incoming, position 4 of 4.");
   await page.keyboard.press("ArrowUp");
   await expect(liveRegion).toHaveText("Moving Write release notes to Incoming, position 3 of 4.");
@@ -468,6 +469,7 @@ test("announces sorting a new card using its title, renamed column, and position
 
   await handle.press("Space");
   await expect(incoming).toHaveClass(/is-over/);
+  await expectKeyboardDropTarget(page);
   await page.keyboard.press("ArrowRight");
   await expect(liveRegion).toHaveText("Moving Write release notes to Planned, position 3 of 3.");
   await page.keyboard.press("Escape");
