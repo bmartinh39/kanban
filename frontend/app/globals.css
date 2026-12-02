@@ -43,7 +43,24 @@ h1, h2 { font-family: var(--heading-font); }
 .board-toolbar .add-list { width: max-content; flex-shrink: 0; margin-left: auto; padding: 9px 14px; }
 .board-label { display: flex; align-items: center; gap: 9px; }
 .board-label > svg { color: var(--accent); }
-.board-label h1 { font-size: clamp(19px, 2vw, 26px); font-weight: 800; letter-spacing: -.6px; margin: 0; }
+.board-label h1 { font-size: clamp(19px, 2vw, 26px); font-weight: 800; letter-spacing: -.6px; margin: 0; overflow-wrap: anywhere; }
+.board-label h1:focus:not(:focus-visible) { outline: none; }
+/* Nested boards (issue #77): a breadcrumb above the title; on phones only a link back to the parent board. */
+.board-heading { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.board-heading ~ :is(.save-status, .add-list) { align-self: flex-end; }
+.breadcrumb ol { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; font-size: 12px; font-weight: 600; color: var(--muted); }
+.breadcrumb li { display: flex; align-items: center; gap: 6px; min-width: 0; overflow-wrap: anywhere; }
+.breadcrumb li > svg { color: #6b7383; }
+.breadcrumb a { display: flex; align-items: center; gap: 6px; padding: 4px 6px; border-radius: 5px; }
+.breadcrumb li:first-child a { margin-left: -6px; }
+.breadcrumb a:hover { color: var(--accent); background: var(--hover); }
+.breadcrumb [aria-current="page"] { color: var(--text); padding: 4px 6px; }
+.breadcrumb .breadcrumb-back { display: none; }
+.board-title-editor {
+  min-width: 0; flex: 1; margin: 0; padding: 0; border: 0; border-radius: 4px; outline: none; background: #ffffff0f; box-shadow: 0 0 0 4px #ffffff0f;
+  color: inherit; caret-color: var(--accent); font-family: var(--heading-font); font-size: clamp(19px, 2vw, 26px); font-weight: 800; letter-spacing: -.6px;
+}
+.board-label .form-error { margin: 0; }
 .board-scroll { padding-bottom: 12px; border-radius: 12px; }
 .board-grid { --column-gap: 15px; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr)); gap: var(--column-gap); align-items: start; }
 /* Lanes stretch to the tallest so their free space is a list drop target (issue #53). */
@@ -52,7 +69,11 @@ h1, h2 { font-family: var(--heading-font); }
 .column { min-width: 0; scroll-margin-top: 20px; }
 /* Card and list delete buttons share one hover (issue #73). */
 :is(.list-delete, .delete-button):not([aria-disabled="true"]):hover { color: var(--danger); background: var(--danger-surface); }
-.empty-board { padding: 48px 24px; border: 1px dashed var(--line); border-radius: 12px; text-align: center; color: var(--muted); }
+.empty-board { min-height: 360px; padding: 48px 24px; border: 1px dashed var(--line); border-radius: 12px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; text-align: center; color: var(--muted); }
+.empty-board-icon { width: 56px; height: 56px; border-radius: 14px; background: var(--raised); box-shadow: inset 0 0 0 1px var(--line); display: flex; align-items: center; justify-content: center; color: var(--accent); }
+.empty-board h2 { margin: 0; color: var(--text); font-size: 20px; font-weight: 800; letter-spacing: -.4px; }
+.empty-board p { margin: 0; max-width: 340px; font-size: 13px; line-height: 1.6; overflow-wrap: anywhere; }
+.empty-board .add-list { margin-top: 6px; min-height: 44px; padding: 0 20px; font-size: 13px; }
 .column { border: 1px solid var(--line); border-radius: 12px; background: var(--panel); padding: 0 11px 12px; transition: background .2s, border-color .2s; display: flex; flex-direction: column; }
 .column.is-over { background: #23312f; border-color: var(--accent); }
 /* List dragging (issue #53): the header's free space grabs the list, the original fades in place, and a bar
@@ -152,6 +173,12 @@ h1, h2 { font-family: var(--heading-font); }
 .editable-text:hover, .is-editing :is(h3, p):focus-within { background: #ffffff0f; box-shadow: 0 0 0 4px #ffffff0f; border-radius: 4px; }
 .editable-text:focus-visible { outline-offset: 3px; }
 .card-editor { display: block; width: 100%; margin: 0; padding: 0; border: 0; border-radius: 0; background: transparent; color: inherit; font: inherit; letter-spacing: inherit; line-height: inherit; resize: none; overflow: hidden; outline: none; caret-color: var(--accent); }
+/* The card's board strip (issue #77): like the priority bar with no priority, along the bottom. */
+.card-board { display: flex; width: 100%; height: var(--strip-height); align-items: center; justify-content: center; gap: 4px; border: 0; padding: 0; background: var(--hover); box-shadow: inset 0 1px 0 var(--line); border-end-start-radius: inherit; border-end-end-radius: inherit; color: color-mix(in srgb, var(--muted) 85%, var(--raised)); font-size: 10.5px; font-weight: 650; outline-offset: -2px; }
+.card-board:not([aria-disabled="true"]):is(:hover, :focus-visible) { background: var(--raised); color: var(--accent); }
+.card-board[aria-disabled="true"] { cursor: default; }
+.card-board.has-board { gap: 5px; color: var(--accent); font-weight: 700; }
+.card-board.has-board:hover { background: var(--raised); color: var(--accent-hover); }
 .card-editor::placeholder, .task-card .is-placeholder { color: color-mix(in srgb, var(--muted) 85%, var(--raised)); opacity: 1; }
 .task-card .card-edit-error { margin: 8px 0 0; color: var(--danger); font-size: 12px; line-height: 1.5; }
 .is-dragging { opacity: .3; outline: 1px dashed var(--accent); outline-offset: -1px; }
@@ -178,7 +205,9 @@ dialog::backdrop { background: #080a0ecc; backdrop-filter: blur(4px); }
 .dialog-close { position: absolute; top: 14px; right: 14px; width: 32px; height: 32px; }
 .delete-confirmation .dialog-subtitle { font-size: 14px; line-height: 1.55; margin: 12px 0 22px; }
 .delete-confirmation .dialog-subtitle p { margin: 0; }
-.delete-confirmation .dialog-subtitle p + p { margin-top: 8px; }
+.delete-confirmation .dialog-subtitle, .delete-confirmation .dialog-subtitle > div { display: flex; flex-direction: column; gap: 8px; }
+.boards-warning { display: flex; gap: 8px; align-items: flex-start; }
+.boards-warning svg { margin-top: 3px; color: var(--danger); }
 .delete-confirmation .dialog-subtitle strong { color: var(--text); }
 .delete-confirmation .dialog-actions button { min-height: 44px; }
 @keyframes confirmation-in { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: translateY(0); } }
@@ -240,6 +269,12 @@ dialog .list-name-field input { margin-bottom: 0; padding-left: 32px; }
   .task-card h3 { font-size: 14px; }
   .task-card p { font-size: 13px; }
   .column-header :is(h2, .list-name-editor) { font-size: 13px; }
+}
+@media (max-width: 700px) {
+  .task-card .card-board { height: 32px; font-size: 11px; }
+  .breadcrumb ol { display: none; }
+  .breadcrumb .breadcrumb-back { display: inline-flex; align-items: center; gap: 4px; height: 44px; padding: 0 10px 0 4px; margin: -8px 0 -6px -4px; border-radius: 7px; font-size: 13px; font-weight: 650; color: var(--muted); overflow-wrap: anywhere; }
+  .breadcrumb .breadcrumb-back:hover { color: var(--accent); background: none; }
 }
 @media (max-width: 540px) {
   .delete-confirmation { position: fixed; inset: auto 0 0; margin: 0; width: 100%; max-width: none; max-height: calc(100dvh - 24px); border-radius: 20px 20px 0 0; padding-bottom: max(24px, env(safe-area-inset-bottom)); }
@@ -328,6 +363,17 @@ dialog .list-name-field input { margin-bottom: 0; padding-left: 32px; }
   .assistant-form > div { margin-top: 8px; }
   .assistant-error { margin: 0 16px 8px; }
 }
+/* Opening a board (issue #77): the card grows into the board frame while the new board fades in; going back
+   shrinks the board into its card. Every other element swaps at once, so nothing else flies around. */
+:root[data-board-transition] .app-shell * { view-transition-name: none !important; }
+:root[data-board-transition] .app-shell [data-board-morph] { view-transition-name: board-morph !important; }
+::view-transition-group(board-morph) { animation-duration: 250ms; animation-timing-function: cubic-bezier(.2, .7, .2, 1); }
+::view-transition-old(board-morph) { display: block; width: 100%; height: 100%; object-fit: fill; animation: board-morph-out 250ms ease-out both; }
+::view-transition-new(board-morph) { width: 100%; height: 100%; object-fit: fill; animation: board-morph-in 250ms ease-out both; }
+:root[data-board-transition="fade"]::view-transition-old(root) { display: block; animation: board-morph-out 120ms ease-out both; }
+:root[data-board-transition="fade"]::view-transition-new(root) { animation: board-morph-in 120ms ease-out both; }
+@keyframes board-morph-out { to { opacity: 0; } }
+@keyframes board-morph-in { 0%, 40% { opacity: 0; } to { opacity: 1; } }
 @keyframes panel-out { to { transform: translateX(calc(100% + 48px)); } }
 @keyframes panel-in { from { transform: translateX(calc(100% + 48px)); } }
 @media (prefers-reduced-motion: reduce) {

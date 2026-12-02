@@ -54,7 +54,9 @@ test("deletes the last empty list and can create a fresh list", async ({ page, b
   await page.getByRole("dialog").getByRole("button", { name: "Delete list", exact: true }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(page.getByRole("region", { name: / column$/ })).toHaveCount(0);
-  await expect(page.getByText("Add a list to get started.")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "This board is empty" })).toBeVisible();
+  await expect(page.getByText("Add a list to start organizing Project board.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Add list", exact: true })).toBeFocused();
   expect(boardState.columns).toEqual([]);
   await createList(page, "Fresh");
   await expect(page.getByRole("region", { name: / column$/ })).toHaveCount(1);

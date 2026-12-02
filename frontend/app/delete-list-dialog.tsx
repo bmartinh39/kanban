@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { X } from "lucide-react";
+import { SquareKanban, X } from "lucide-react";
 import type { Card, Column } from "./board-state";
 
 function DeleteConfirmationDialog({ title, children, confirmLabel, onClose, onDelete }: { title: string; children: ReactNode; confirmLabel: string; onClose: () => void; onDelete: () => void }) {
@@ -35,14 +35,35 @@ function DeleteConfirmationDialog({ title, children, confirmLabel, onClose, onDe
   </dialog>;
 }
 
+const names = (titles: string[]) => titles.length === 1 ? <strong>{titles[0]}</strong>
+  : <>{titles.slice(0, -1).map((title, index) => <span key={index}>{index ? ", " : ""}<strong>{title}</strong></span>)} and <strong>{titles.at(-1)}</strong></>;
+
+const boardsLead = (count: number, cards: number) => count === cards ? (count === 1 ? "It has a board" : "They have boards")
+  : `${count} of them ${count === 1 ? "has a board" : "have boards"}`;
+
+/** A line that warns, with the board icon, that nested boards go too (issue #77). */
+function BoardsWarning({ children }: { children: ReactNode }) {
+  return <p className="boards-warning"><SquareKanban size={16} strokeWidth={2.2} aria-hidden="true" /><span>{children}</span></p>;
+}
+
 export function DeleteListDialog({ columns, batch = false, onClose, onDelete }: { columns: Column[]; batch?: boolean; onClose: () => void; onDelete: () => void }) {
   return <DeleteConfirmationDialog title={columns.length === 1 ? "Delete this list?" : "Delete these lists?"} confirmLabel={columns.length === 1 ? "Delete list" : "Delete lists"} onClose={onClose} onDelete={onDelete}>
-    {columns.map(column => <p key={column.id}>{column.cards.length ? <>Deleting <strong>{column.name}</strong> also deletes its {column.cards.length} {column.cards.length === 1 ? "card" : "cards"}.</> : <>Delete the empty list <strong>{column.name}</strong>?</>}</p>)}<p>This cannot be undone.{batch && " Other changes in this request will be saved together. Cancel keeps the entire board unchanged."}</p>
+    {columns.map(column => {
+      const withBoards = column.cards.filter(card => card.boardId).map(card => card.title);
+      return <div key={column.id}>
+        <p>{column.cards.length ? <>Deleting <strong>{column.name}</strong> also deletes its {column.cards.length} {column.cards.length === 1 ? "card" : "cards"}.</> : <>Delete the empty list <strong>{column.name}</strong>?</>}</p>
+        {withBoards.length > 0 && <BoardsWarning>
+          {boardsLead(withBoards.length, column.cards.length)}, deleted with everything inside: {names(withBoards)}.
+        </BoardsWarning>}
+      </div>;
+    })}<p>This cannot be undone.{batch && " Other changes in this request will be saved together. Cancel keeps the entire board unchanged."}</p>
   </DeleteConfirmationDialog>;
 }
 
 export function DeleteCardDialog({ card, onClose, onDelete }: { card: Card; onClose: () => void; onDelete: () => void }) {
-  return <DeleteConfirmationDialog title="Delete this card?" confirmLabel="Delete card" onClose={onClose} onDelete={onDelete}>
-    <p>Delete <strong>{card.title}</strong>?</p><p>This cannot be undone.</p>
+  return <DeleteConfirmationDialog title="Delete this card?" confirmLabel={card.boardId ? "Delete card and board" : "Delete card"} onClose={onClose} onDelete={onDelete}>
+    <p>Delete <strong>{card.title}</strong>?</p>
+    {card.boardId && <BoardsWarning>Its board is deleted too, with every list, card and board inside it.</BoardsWarning>}
+    <p>This cannot be undone.</p>
   </DeleteConfirmationDialog>;
 }

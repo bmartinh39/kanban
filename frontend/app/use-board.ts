@@ -4,20 +4,33 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { BoardSnapshot } from "./board-commands";
 import type { BoardCommand } from "./board-state";
 
+/** The server no longer has the requested board (issue #77): it was deleted, or the link is wrong. */
+export class MissingBoard extends Error {}
+
 async function savedBoard(response: Response): Promise<BoardSnapshot> {
   const result = await response.json();
+  if (response.status === 404) throw new MissingBoard(result.error);
   if (!response.ok) throw new Error(result.error || "Board storage is unavailable. Reload before trying again.");
   return result;
 }
 
+/** The board shown in the URL (`?board=<id>`); none means the default top-level board (issue #77). */
+export const boardInUrl = () => new URLSearchParams(window.location.search).get("board") ?? undefined;
+const query = (boardId?: string) => boardId ? `?board=${encodeURIComponent(boardId)}` : "";
+
+/** Reads one board, for showing it after a transition starts. Throws `MissingBoard` on 404. */
+export const fetchBoard = async (boardId?: string) => savedBoard(await fetch(`/api/board${query(boardId)}`, { cache: "no-store" }));
+
 export function useBoard() {
   const [snapshot, setSnapshot] = useState<BoardSnapshot | null>(null);
   const current = useRef(snapshot);
+  const boardId = useRef<string | undefined>(undefined);
   const pending = useRef(false);
   const [saving, setSaving] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [available, setAvailable] = useState(false);
+  const [missing, setMissing] = useState(false);
 
   const adopt = useCallback((value: BoardSnapshot) => {
     current.current = value;
@@ -25,16 +38,33 @@ export function useBoard() {
     setAvailable(true);
   }, []);
   const load = useCallback((signal?: AbortSignal) =>
-    fetch("/api/board", { cache: "no-store", signal }).then(savedBoard).then(value => {
+    fetch(`/api/board${query(boardId.current)}`, { cache: "no-store", signal }).then(savedBoard).then(value => {
       if (!signal?.aborted) { adopt(value); setError(""); }
-    }).catch(() => {
-      if (!signal?.aborted) setError("Could not load the saved board. Check your connection and retry.");
+    }).catch(error => {
+      if (signal?.aborted) return;
+      if (error instanceof MissingBoard) {
+        current.current = null;
+        setSnapshot(null);
+        setMissing(true);
+      } else setError("Could not load the saved board. Check your connection and retry.");
     }).finally(() => { if (!signal?.aborted) setLoading(false); }), [adopt]);
   useEffect(() => {
     const controller = new AbortController();
+    boardId.current = boardInUrl();
     void load(controller.signal);
     return () => controller.abort();
   }, [load]);
+
+  /** Shows another board, already fetched with `fetchBoard`, or loads it. Never call while a save is pending. */
+  const show = useCallback((id: string | undefined, value?: BoardSnapshot) => {
+    boardId.current = id;
+    setMissing(false);
+    setError("");
+    if (value) return adopt(value);
+    setLoading(true);
+    setAvailable(false);
+    void load();
+  }, [adopt, load]);
 
   async function save(actions: BoardCommand[], expectedRevision = current.current?.revision) {
     if (pending.current) throw new Error("A board change is still saving. Wait and try again.");
@@ -45,7 +75,7 @@ export function useBoard() {
     setSaving(true);
     setError("");
     try {
-      adopt(await savedBoard(await fetch("/api/board/actions", {
+      adopt(await savedBoard(await fetch(`/api/board/actions${query(boardId.current)}`, {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ revision: expectedRevision, actions }),
       })));
@@ -54,10 +84,10 @@ export function useBoard() {
       const message = error instanceof Error && !(error instanceof TypeError) ? error.message : "The save could not be confirmed. Reload to check the saved board.";
       setAvailable(false);
       // A connection can fail after a commit. Read back state; never silently replay a write.
-      try { adopt(await savedBoard(await fetch("/api/board", { cache: "no-store" }))); } catch { /* Explicit retry stays available. */ }
+      try { adopt(await fetchBoard(boardId.current)); } catch { /* Explicit retry stays available. */ }
       setError(message);
       throw new Error(message);
     } finally { pending.current = false; setSaving(false); }
   }
-  return { snapshot, current, saving, loading, error, available, load: () => { setLoading(true); setAvailable(false); return load(); }, save };
+  return { snapshot, current, saving, loading, error, available, missing, show, load: () => { setLoading(true); setAvailable(false); return load(); }, save };
 }
