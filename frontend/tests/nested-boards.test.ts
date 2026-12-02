@@ -1,0 +1,151 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import Database from "better-sqlite3";
+import { openDatabase } from "../app/server/db/connection";
+import { boardRepository } from "../app/server/db/repository";
+import { getBoardRepository } from "../app/server/db";
+import { GET } from "../app/api/board/route";
+import { POST } from "../app/api/board/actions/route";
+import { initialBoard } from "../app/board-state";
+
+vi.mock("../app/server/db", () => ({ getBoardRepository: vi.fn() }));
+
+let folder: string;
+let db: Database.Database;
+const count = (table: string) => (db.prepare(`SELECT count(*) AS count FROM ${table}`).get() as { count: number }).count;
+const list = (listId: string) => ({ type: "create-list", listId, name: listId, color: "#6fd6a8", lane: 0 });
+const add = (columnId: string, id: string) => ({ type: "add", columnId, card: { id, title: id, details: "" } });
+
+// main: c1 owns b1 > list l1: n1 owns b2 > list l2: n2. Ends at revision 3.
+function nest() {
+  const repo = boardRepository(db);
+  repo.mutate(0, [{ type: "create-board", cardId: "c1", boardId: "b1" }]);
+  repo.mutate(1, [list("l1"), add("l1", "n1"), { type: "create-board", cardId: "n1", boardId: "b2" }], "b1");
+  repo.mutate(2, [list("l2"), add("l2", "n2")], "b2");
+  return repo;
+}
+
+beforeEach(() => {
+  folder = mkdtempSync(join(tmpdir(), "kanban-nested-"));
+  db = openDatabase(join(folder, "board.sqlite"), true);
+  vi.mocked(getBoardRepository).mockReturnValue(boardRepository(db));
+});
+afterEach(() => { if (db.open) db.close(); rmSync(folder, { recursive: true, force: true }); });
+
+describe("nested boards (issue #76)", () => {
+  it("migrates an existing database into top-level board main, keeping data, ids and revision", () => {
+    db.close();
+    const path = join(folder, "old.sqlite");
+    const old = new Database(path);
+    old.exec(`CREATE TABLE board_state (id INTEGER PRIMARY KEY CHECK (id = 1), revision INTEGER NOT NULL CHECK (revision >= 0));
+      CREATE TABLE columns (id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL, position INTEGER NOT NULL, color TEXT NOT NULL DEFAULT '#b0b9c8', lane INTEGER NOT NULL DEFAULT 0);
+      CREATE TABLE cards (id TEXT PRIMARY KEY NOT NULL, column_id TEXT NOT NULL REFERENCES columns(id), title TEXT NOT NULL, details TEXT NOT NULL DEFAULT '', position INTEGER NOT NULL, priority TEXT);
+      CREATE INDEX cards_column_position ON cards(column_id, position);
+      INSERT INTO board_state VALUES (1, 7);
+      INSERT INTO columns VALUES ('todo', 'To do', 0, '#79bdf0', 1), ('later', 'Later', 1, '#c08cf0', 0);
+      INSERT INTO cards VALUES ('x1', 'todo', 'First', 'Kept', 0, 'high'), ('x2', 'todo', 'Second', '', 1, NULL);
+      PRAGMA user_version = 5;`);
+    old.close();
+    db = openDatabase(path, true);
+    expect(boardRepository(db).read()).toEqual({ revision: 7, columns: [
+      { id: "todo", name: "To do", color: "#79bdf0", lane: 1, cards: [{ id: "x1", title: "First", details: "Kept", priority: "high" }, { id: "x2", title: "Second", details: "" }] },
+      { id: "later", name: "Later", color: "#c08cf0", lane: 0, cards: [] },
+    ] });
+    expect(db.prepare("SELECT id, card_id FROM boards").all()).toEqual([{ id: "main", card_id: null }]);
+    expect(db.prepare("SELECT DISTINCT board_id FROM columns").all()).toEqual([{ board_id: "main" }]);
+    expect(db.pragma("foreign_key_check")).toEqual([]);
+    expect(db.pragma("user_version", { simple: true })).toBe(6);
+  });
+
+  it("creates an empty board for a card, once, and reads it with its path", () => {
+    const repo = boardRepository(db);
+    const saved = repo.mutate(0, [{ type: "create-board", cardId: "c1", boardId: "b1" }]);
+    expect(saved.revision).toBe(1);
+    expect(saved.columns[0].cards[0]).toEqual({ ...initialBoard[0].cards[0], boardId: "b1" });
+    expect(saved).not.toHaveProperty("path");
+    expect(repo.read("b1")).toEqual({ revision: 1, columns: [], path: [{ boardId: "main" }, { boardId: "b1", cardId: "c1", title: initialBoard[0].cards[0].title }] });
+    for (const action of [
+      { type: "create-board", cardId: "c1", boardId: "other" },
+      { type: "create-board", cardId: "c2", boardId: "b1" },
+      { type: "create-board", cardId: "missing", boardId: "other" },
+      { type: "create-board", cardId: "c2" },
+    ]) expect(() => repo.mutate(1, [action])).toThrow();
+    expect(count("boards")).toBe(2);
+    expect(repo.read().revision).toBe(1);
+    repo.mutate(1, [{ type: "set-priority", cardId: "c1", priority: "high" }]);
+    expect(repo.mutate(2, [{ type: "set-priority", cardId: "c1", priority: null }]).columns[0].cards[0]).toEqual({ ...initialBoard[0].cards[0], boardId: "b1" });
+  });
+
+  it("saves lists and cards on a nested board with IDs unique across boards and deep paths", () => {
+    const repo = nest();
+    expect(repo.read("b2")).toEqual({ revision: 3, columns: [{ id: "l2", name: "l2", color: "#6fd6a8", lane: 0, cards: [{ id: "n2", title: "n2", details: "" }] }],
+      path: [{ boardId: "main" }, { boardId: "b1", cardId: "c1", title: initialBoard[0].cards[0].title }, { boardId: "b2", cardId: "n1", title: "n1" }] });
+    expect(repo.read("b1").columns[0].cards).toEqual([{ id: "n1", title: "n1", details: "", boardId: "b2" }]);
+    expect(() => repo.mutate(3, [add("l2", "c1")], "b2")).toThrow("card ID is already in use");
+    expect(() => repo.mutate(3, [list("ideas")], "b2")).toThrow("list ID is already in use");
+    expect(() => repo.mutate(3, [{ type: "edit", cardId: "c2", title: "Other board" }], "b2")).toThrow("no longer exists");
+    expect(repo.mutate(3, [{ type: "edit", cardId: "c1", title: "Renamed" }]).columns[0].cards[0]).toMatchObject({ title: "Renamed", boardId: "b1" });
+    expect(repo.read("b1").path?.[1].title).toBe("Renamed");
+  });
+
+  it("deletes owned boards recursively with a card or a list, in the same transaction", () => {
+    const repo = nest();
+    repo.mutate(3, [{ type: "delete", cardId: "c1" }]);
+    expect([count("boards"), count("columns"), count("cards")]).toEqual([1, 5, 11]);
+    expect(() => repo.read("b1")).toThrow("no longer exists");
+    expect(() => repo.read("b2")).toThrow("no longer exists");
+
+    db.close(); rmSync(folder, { recursive: true, force: true });
+    folder = mkdtempSync(join(tmpdir(), "kanban-nested-"));
+    db = openDatabase(join(folder, "board.sqlite"), true);
+    nest().mutate(3, [{ type: "delete-list", columnId: "ideas" }]);
+    expect([count("boards"), count("columns"), count("cards")]).toEqual([1, 4, 9]);
+    expect(db.pragma("foreign_key_check")).toEqual([]);
+  });
+
+  it("moves a card owning a board up the tree, and deletes cards moved into a board the same batch deletes", () => {
+    const repo = nest();
+    const saved = repo.mutate(3, [{ type: "move", cardId: "n2", columnId: "planned", index: 0 }], "b2");
+    expect(saved.columns).toEqual([{ id: "l2", name: "l2", color: "#6fd6a8", lane: 0, cards: [] }]);
+    repo.mutate(4, [{ type: "move", cardId: "n1", columnId: "planned" }], "b1");
+    const planned = repo.read().columns[1].cards;
+    expect(planned.map(card => card.id)).toEqual(["n2", "c4", "c5", "n1"]);
+    expect(planned[3].boardId).toBe("b2");
+    expect(repo.read("b2").path).toEqual([{ boardId: "main" }, { boardId: "b2", cardId: "n1", title: "n1" }]);
+    repo.mutate(5, [{ type: "move", cardId: "c2", columnId: "l1" }, { type: "delete", cardId: "c1" }]);
+    expect(() => repo.read("b1")).toThrow("no longer exists");
+    expect(repo.read().columns[0].cards.map(card => card.id)).toEqual(["c3"]);
+    expect([count("boards"), count("columns"), count("cards")]).toEqual([2, 6, 12]);
+  });
+
+  it("moves cards across boards with their own boards and rejects moves into their own subtree", () => {
+    const repo = nest();
+    expect(() => repo.mutate(3, [{ type: "move", cardId: "c1", columnId: "l1" }])).toThrow("its own board");
+    expect(() => repo.mutate(3, [{ type: "move", cardId: "c1", columnId: "l2" }])).toThrow("its own board");
+    expect(() => repo.mutate(3, [{ type: "move", cardId: "n1", columnId: "l2" }], "b1")).toThrow("its own board");
+    expect(() => repo.mutate(3, [{ type: "move", cardId: "c2", columnId: "l2", index: 2 }])).toThrow("Invalid card position");
+    expect(() => repo.mutate(3, [{ type: "move", cardId: "c2", columnId: "missing" }])).toThrow("column no longer exists");
+    expect(() => repo.mutate(3, [{ type: "move", cardId: "n2", columnId: "ideas" }])).toThrow("card no longer exists");
+    expect(repo.read().revision).toBe(3);
+    const saved = repo.mutate(3, [{ type: "move", cardId: "c2", columnId: "l2", index: 0 }, { type: "move", cardId: "c3", columnId: "l1" }]);
+    expect(saved.columns[0].cards.map(card => card.id)).toEqual(["c1"]);
+    expect(repo.read("b2").columns[0].cards.map(card => card.id)).toEqual(["c2", "n2"]);
+    expect(repo.read("b1").columns[0].cards.map(card => card.id)).toEqual(["n1", "c3"]);
+    expect(db.prepare("SELECT id, position FROM cards WHERE column_id = 'l2' ORDER BY position").all()).toEqual([{ id: "c2", position: 0 }, { id: "n2", position: 1 }]);
+  });
+
+  it("uses one revision across boards, and the API takes a board id with 404 for unknown boards", async () => {
+    nest();
+    const request = (body: unknown, query = "") => new Request(`http://localhost/api/board/actions${query}`, { method: "POST", headers: { origin: "http://localhost" }, body: JSON.stringify(body) });
+    expect((await POST(request({ revision: 3, actions: [add("l2", "fresh")] }, "?board=b2"))).status).toBe(200);
+    expect((await POST(request({ revision: 3, actions: [{ type: "delete", cardId: "c2" }] }))).status).toBe(409);
+    expect((await POST(request({ revision: 4, actions: [] }, "?board=missing"))).status).toBe(404);
+    expect((await GET(new Request("http://localhost/api/board?board=missing"))).status).toBe(404);
+    const nested = await GET(new Request("http://localhost/api/board?board=b2")).json();
+    expect(nested.columns[0].cards.map((card: { id: string }) => card.id)).toEqual(["n2", "fresh"]);
+    expect(nested.revision).toBe(4);
+    expect((await GET(new Request("http://localhost/api/board")).json()).columns[0].cards[0].boardId).toBe("b1");
+  });
+});

@@ -2,7 +2,13 @@ import { boardReducer, cardPriorities, type BoardCommand, type Column } from "./
 import { batchLimit, fieldCharacterLimit, idCharacterLimit, laneLimit } from "./limits";
 import { isListColor } from "./list-colors";
 
-export type BoardSnapshot = { columns: Column[]; revision: number };
+/**
+ * One board as saved. `path` is present only on a nested board (issue #76): the boards from its top-level board
+ * down to this one, each with the card that owns it. The owning card's title is the board's title.
+ */
+export type BoardSnapshot = { columns: Column[]; revision: number; path?: { boardId: string; cardId?: string; title?: string }[] };
+/** Every saved board by id. `cardId` is the card that owns the board, or null for a top-level board. */
+export type Workspace = Map<string, { cardId: string | null; columns: Column[] }>;
 
 export class InvalidCommand extends Error {}
 
@@ -28,6 +34,7 @@ function validCommand(action: Record<string, unknown>) {
     case "move-list": return id(action.columnId) && count(action.lane, laneLimit) && count(action.index);
     case "rename": return id(action.columnId) && text(action.name);
     case "delete": return id(action.cardId);
+    case "create-board": return id(action.cardId) && id(action.boardId);
     case "set-priority": return id(action.cardId) && (action.priority === null || validPriority(action.priority));
     case "add": {
       const card = action.card;
@@ -60,4 +67,59 @@ export function applyCommands(board: Column[], actions: BoardCommand[]): Column[
     }
     return boardReducer(current, action);
   }, board);
+}
+
+const allColumns = (workspace: Workspace) => [...workspace.values()].flatMap(board => board.columns);
+const boardOfCard = (workspace: Workspace, cardId: string) =>
+  [...workspace].find(([, board]) => board.columns.some(column => column.cards.some(card => card.id === cardId)))?.[0];
+
+/**
+ * Applies a batch to the board `boardId` of a whole workspace (issue #76). Commands target that board's cards and
+ * lists; only a card move may name a list on another board. IDs are unique across all boards. Boards owned by a
+ * deleted card or list are deleted with it, recursively.
+ */
+export function applyWorkspaceCommands(workspace: Workspace, boardId: string, actions: BoardCommand[]): Workspace {
+  return actions.reduce((current, action) => {
+    const board = current.get(boardId)!;
+    const columns = allColumns(current);
+    const usedIds = new Set([...columns.map(column => column.id), ...columns.flatMap(column => column.cards.map(card => card.id))]);
+    if (action.type === "add" && usedIds.has(action.card.id)) throw new InvalidCommand("This card ID is already in use.");
+    if (action.type === "create-list" && usedIds.has(action.listId)) throw new InvalidCommand("This list ID is already in use.");
+    if (action.type === "move" && !board.columns.some(column => column.id === action.columnId)) return moveAcrossBoards(current, boardId, action);
+    const next = new Map(current).set(boardId, { ...board, columns: applyCommands(board.columns, [action]) });
+    if (action.type === "create-board") {
+      if ([...current.values()].some(item => item.cardId === action.cardId)) throw new InvalidCommand("This card already has a board.");
+      if (current.has(action.boardId)) throw new InvalidCommand("This board ID is already in use.");
+      next.set(action.boardId, { cardId: action.cardId, columns: [] });
+    }
+    return withoutOrphanBoards(next);
+  }, workspace);
+}
+
+function moveAcrossBoards(workspace: Workspace, boardId: string, action: Extract<BoardCommand, { type: "move" }>): Workspace {
+  const source = workspace.get(boardId)!;
+  const card = source.columns.flatMap(column => column.cards).find(item => item.id === action.cardId);
+  if (!card) throw new InvalidCommand("The target card no longer exists.");
+  const [targetId, target] = [...workspace].find(([, board]) => board.columns.some(column => column.id === action.columnId)) ?? [];
+  if (!targetId || !target) throw new InvalidCommand("The target column no longer exists.");
+  const destination = target.columns.find(column => column.id === action.columnId)!;
+  if (action.index !== undefined && action.index > destination.cards.length) throw new InvalidCommand("Invalid card position.");
+  // Walk up the owning cards from the destination board; meeting this card would make a cycle.
+  for (let owner = target.cardId; owner; owner = workspace.get(boardOfCard(workspace, owner)!)!.cardId) {
+    if (owner === card.id) throw new InvalidCommand("A card cannot move into its own board.");
+  }
+  const index = action.index ?? destination.cards.length;
+  return new Map(workspace)
+    .set(boardId, { ...source, columns: source.columns.map(column => ({ ...column, cards: column.cards.filter(item => item.id !== card.id) })) })
+    .set(targetId, { ...target, columns: target.columns.map(column => column === destination
+      ? { ...column, cards: [...column.cards.slice(0, index), card, ...column.cards.slice(index)] } : column) });
+}
+
+function withoutOrphanBoards(workspace: Workspace): Workspace {
+  const cardIds = new Set(allColumns(workspace).flatMap(column => column.cards.map(card => card.id)));
+  const orphans = [...workspace].filter(([, board]) => board.cardId !== null && !cardIds.has(board.cardId));
+  if (!orphans.length) return workspace;
+  const next = new Map(workspace);
+  for (const [id] of orphans) next.delete(id);
+  return withoutOrphanBoards(next);
 }

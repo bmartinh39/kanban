@@ -73,7 +73,7 @@ describe("SQLite persistence", () => {
     expect(db.pragma("journal_mode", { simple: true })).toBe("wal");
     expect(db.pragma("foreign_keys", { simple: true })).toBe(1);
     expect(db.pragma("synchronous", { simple: true })).toBe(2);
-    expect(db.pragma("user_version", { simple: true })).toBe(5);
+    expect(db.pragma("user_version", { simple: true })).toBe(6);
     expect(db.pragma("busy_timeout", { simple: true })).toBe(5000);
   });
   it("upgrades a saved board to support optional priorities without changing its revision or cards", () => {
@@ -200,7 +200,7 @@ describe("SQLite persistence", () => {
   });
   it("refuses unmigrated and future schemas without damaging data", () => {
     expect(() => openDatabase(join(folder, "fresh.sqlite"))).toThrow("not initialized");
-    db.pragma("user_version = 6");
+    db.pragma("user_version = 7");
     expect(() => openDatabase(join(folder, "board.sqlite"), true)).toThrow("newer");
     expect(db.prepare("SELECT count(*) AS count FROM cards").get()).toEqual({ count: 12 });
   });

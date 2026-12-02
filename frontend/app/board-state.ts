@@ -1,6 +1,7 @@
 export const cardPriorities = ["low", "medium", "high", "urgent"] as const;
 export type CardPriority = typeof cardPriorities[number];
-export type Card = { id: string; title: string; details: string; priority?: CardPriority };
+/** `boardId` is the board this card owns, if any (issue #76). Only the server sets it; commands ignore it. */
+export type Card = { id: string; title: string; details: string; priority?: CardPriority; boardId?: string };
 /**
  * `color` is the list's dot color as lowercase #rrggbb (issue #51). `lane` is the lane the user placed the
  * list in; within a lane, lists keep their board order. Screens with fewer lanes fold the rest in (issue #53).
@@ -17,7 +18,10 @@ export type BoardCommand =
   | { type: "edit"; cardId: string; title?: string; details?: string }
   | { type: "set-priority"; cardId: string; priority: CardPriority | null }
   | { type: "rename"; columnId: string; name: string }
-  | { type: "move"; cardId: string; columnId: string; index?: number };
+  /** The destination list may be on another board; only the server applies those moves (issue #76). */
+  | { type: "move"; cardId: string; columnId: string; index?: number }
+  /** Gives a card its own empty board (issue #76). Only the server applies it; it does not change the lists. */
+  | { type: "create-board"; cardId: string; boardId: string };
 
 export const initialBoard: Column[] = [
   { id: "ideas", name: "Ideas", color: "#b0b9c8", lane: 0, cards: [
@@ -75,8 +79,10 @@ export function boardReducer(board: Column[], action: BoardCommand): Column[] {
         : card) }));
     case "set-priority":
       return board.map(column => ({ ...column, cards: column.cards.map(card => card.id === action.cardId
-        ? action.priority === null ? { id: card.id, title: card.title, details: card.details } : { ...card, priority: action.priority }
+        ? action.priority === null ? { id: card.id, title: card.title, details: card.details, ...(card.boardId && { boardId: card.boardId }) } : { ...card, priority: action.priority }
         : card) }));
+    case "create-board":
+      return board;
     case "rename":
       if (!action.name.trim()) return board;
       return board.map(column => column.id === action.columnId ? { ...column, name: action.name.trim() } : column);

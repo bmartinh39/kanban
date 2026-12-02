@@ -1,60 +1,108 @@
 import type Database from "better-sqlite3";
-import { applyCommands, parseCommands, type BoardSnapshot } from "../../board-commands";
+import { applyWorkspaceCommands, parseCommands, type BoardSnapshot, type Workspace } from "../../board-commands";
 import type { Card, CardPriority, Column } from "../../board-state";
 
-type CardRow = Omit<Card, "priority"> & { column_id: string; priority: CardPriority | null };
+type CardRow = Omit<Card, "priority" | "boardId"> & { column_id: string; priority: CardPriority | null; board_id: string | null };
+type OwnerRow = { cardId: string; title: string; parentId: string };
 
 export class BoardConflict extends Error {
   constructor() { super("The board changed in another tab. The latest board has been loaded. Review it and try again."); }
 }
 
+export class BoardNotFound extends Error {
+  constructor() { super("This board no longer exists."); }
+}
+
+/**
+ * Reads and saves one board at a time (issue #76). Every save is checked against, and bumps, the single
+ * database-wide revision, so a save on any board makes other tabs reload. Without an id, the first top-level
+ * board is used.
+ */
 export function boardRepository(db: Database.Database) {
-  function read(): BoardSnapshot {
-    const columns = db.prepare("SELECT id, name, color, lane FROM columns ORDER BY position, id").all() as Omit<Column, "cards">[];
-    const cards = db.prepare("SELECT id, column_id, title, details, priority FROM cards ORDER BY position, id").all() as CardRow[];
-    const { revision } = db.prepare("SELECT revision FROM board_state WHERE id = 1").get() as { revision: number };
-    return { revision, columns: columns.map(column => ({
+  function boardId(id?: string): string {
+    const row = (id === undefined
+      ? db.prepare("SELECT id FROM boards WHERE card_id IS NULL ORDER BY rowid LIMIT 1").get()
+      : db.prepare("SELECT id FROM boards WHERE id = ?").get(id)) as { id: string } | undefined;
+    if (!row) throw new BoardNotFound();
+    return row.id;
+  }
+  function columnsOf(id: string): Column[] {
+    const columns = db.prepare("SELECT id, name, color, lane FROM columns WHERE board_id = ? ORDER BY position, id").all(id) as Omit<Column, "cards">[];
+    const cards = db.prepare(`SELECT cards.id, column_id, title, details, priority, boards.id AS board_id FROM cards
+      JOIN columns ON columns.id = cards.column_id LEFT JOIN boards ON boards.card_id = cards.id
+      WHERE columns.board_id = ? ORDER BY cards.position, cards.id`).all(id) as CardRow[];
+    return columns.map(column => ({
       ...column,
-      cards: cards.filter(card => card.column_id === column.id).map(({ id, title, details, priority }) =>
-        priority === null ? { id, title, details } : { id, title, details, priority }),
-    })) };
+      cards: cards.filter(card => card.column_id === column.id).map(({ id, title, details, priority, board_id }) =>
+        ({ id, title, details, ...(priority !== null && { priority }), ...(board_id !== null && { boardId: board_id }) })),
+    }));
+  }
+  function read(id?: string): BoardSnapshot {
+    const current = boardId(id);
+    const { revision } = db.prepare("SELECT revision FROM board_state WHERE id = 1").get() as { revision: number };
+    const owner = db.prepare(`SELECT cards.id AS cardId, cards.title, columns.board_id AS parentId FROM boards
+      JOIN cards ON cards.id = boards.card_id JOIN columns ON columns.id = cards.column_id WHERE boards.id = ?`);
+    const path: NonNullable<BoardSnapshot["path"]> = [];
+    for (let at: string | undefined = current; at;) {
+      const row = owner.get(at) as OwnerRow | undefined;
+      path.unshift(row ? { boardId: at, cardId: row.cardId, title: row.title } : { boardId: at });
+      at = row?.parentId;
+    }
+    const snapshot: BoardSnapshot = { revision, columns: columnsOf(current) };
+    return path.length > 1 ? { ...snapshot, path } : snapshot;
+  }
+  function workspace(): Workspace {
+    const boards = db.prepare("SELECT id, card_id AS cardId FROM boards ORDER BY rowid").all() as { id: string; cardId: string | null }[];
+    return new Map(boards.map(board => [board.id, { cardId: board.cardId, columns: columnsOf(board.id) }]));
+  }
+  function write(before: Workspace, after: Workspace) {
+    const cardsOf = (value: Workspace) => [...value.values()].flatMap(board => board.columns.flatMap(column =>
+      column.cards.map((card, position) => [card.id, { ...card, columnId: column.id, position }] as const)));
+    const previous = new Map(cardsOf(before));
+    const remaining = new Set(cardsOf(after).map(([id]) => id));
+    const previousColumns = new Set([...before.values()].flatMap(board => board.columns.map(column => column.id)));
+    const insertBoard = db.prepare("INSERT INTO boards (id, card_id) VALUES (?, ?)");
+    const insertColumn = db.prepare("INSERT INTO columns (id, board_id, name, color, lane, position) VALUES (?, ?, ?, ?, ?, ?)");
+    const updateColumn = db.prepare("UPDATE columns SET name = ?, lane = ?, position = ? WHERE id = ?");
+    const upsert = db.prepare(`INSERT INTO cards (id, column_id, title, details, position, priority) VALUES (?, ?, ?, ?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET column_id = excluded.column_id, title = excluded.title,
+      details = excluded.details, position = excluded.position, priority = excluded.priority`);
+    // Boards are written in creation order, so a new board's card is saved before the board.
+    for (const [id, board] of after) {
+      if (!before.has(id)) insertBoard.run(id, board.cardId);
+      board.columns.forEach((column, index) => {
+        if (!previousColumns.has(column.id)) insertColumn.run(column.id, id, column.name, column.color, column.lane, index);
+        else updateColumn.run(column.name, column.lane, index, column.id);
+        column.cards.forEach((card, position) => {
+          const old = previous.get(card.id);
+          if (!old || old.columnId !== column.id || old.position !== position || old.title !== card.title ||
+              old.details !== card.details || old.priority !== card.priority) {
+            upsert.run(card.id, column.id, card.title, card.details, position, card.priority ?? null);
+          }
+        });
+      });
+    }
+    // Only after moved cards are written: deleting a card or list cascades to the boards it owns, recursively.
+    const removeCard = db.prepare("DELETE FROM cards WHERE id = ?");
+    for (const id of previous.keys()) if (!remaining.has(id)) removeCard.run(id);
+    const kept = new Set([...after.values()].flatMap(board => board.columns.map(column => column.id)));
+    const removeColumn = db.prepare("DELETE FROM columns WHERE id = ?");
+    for (const id of previousColumns) if (!kept.has(id)) removeColumn.run(id);
   }
   return {
     read: db.transaction(read),
-    mutate(expectedRevision: number, value: unknown): BoardSnapshot {
+    mutate(expectedRevision: number, value: unknown, id?: string): BoardSnapshot {
       const actions = parseCommands(value);
       return db.transaction(() => {
-        const before = read();
-        if (before.revision !== expectedRevision) throw new BoardConflict();
-        const columns = applyCommands(before.columns, actions);
-        if (JSON.stringify(columns) === JSON.stringify(before.columns)) return before;
-
-        const previous = new Map(before.columns.flatMap(column => column.cards.map((card, position) => [card.id, { ...card, columnId: column.id, position }] as const)));
-        const remaining = new Set(columns.flatMap(column => column.cards.map(card => card.id)));
-        const remove = db.prepare("DELETE FROM cards WHERE id = ?");
-        for (const id of previous.keys()) if (!remaining.has(id)) remove.run(id);
-        const removeColumn = db.prepare("DELETE FROM columns WHERE id = ?");
-        // Cards that move out of a deleted list must be written before its removal.
-        const rename = db.prepare("UPDATE columns SET name = ?, lane = ?, position = ? WHERE id = ?");
-        const insertColumn = db.prepare("INSERT INTO columns (id, name, color, lane, position) VALUES (?, ?, ?, ?, ?)");
-        const upsert = db.prepare(`INSERT INTO cards (id, column_id, title, details, position, priority) VALUES (?, ?, ?, ?, ?, ?)
-          ON CONFLICT(id) DO UPDATE SET column_id = excluded.column_id, title = excluded.title,
-          details = excluded.details, position = excluded.position, priority = excluded.priority`);
-        columns.forEach((column, index) => {
-          const oldColumn = before.columns.find(item => item.id === column.id);
-          if (!oldColumn) insertColumn.run(column.id, column.name, column.color, column.lane, index);
-          else rename.run(column.name, column.lane, index, column.id);
-          column.cards.forEach((card, position) => {
-            const old = previous.get(card.id);
-            if (!old || old.columnId !== column.id || old.position !== position || old.title !== card.title ||
-                old.details !== card.details || old.priority !== card.priority) {
-              upsert.run(card.id, column.id, card.title, card.details, position, card.priority ?? null);
-            }
-          });
-        });
-        for (const column of before.columns) if (!columns.some(item => item.id === column.id)) removeColumn.run(column.id);
+        const current = boardId(id);
+        const { revision } = db.prepare("SELECT revision FROM board_state WHERE id = 1").get() as { revision: number };
+        if (revision !== expectedRevision) throw new BoardConflict();
+        const before = workspace();
+        const after = applyWorkspaceCommands(before, current, actions);
+        if (JSON.stringify([...after]) === JSON.stringify([...before])) return read(current);
+        write(before, after);
         db.prepare("UPDATE board_state SET revision = revision + 1 WHERE id = 1").run();
-        return read();
+        return read(current);
       }).immediate();
     },
   };
