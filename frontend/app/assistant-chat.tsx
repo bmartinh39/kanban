@@ -16,7 +16,7 @@ function subscribeToViewport(onChange: () => void) {
   return () => query.removeEventListener("change", onChange);
 }
 
-export function AssistantChat({ drawerOpen, onCloseDrawer, collapsed, onCollapse, board, revision, disabled, onRefresh, onApply }: { drawerOpen: boolean; onCloseDrawer: () => void; collapsed: boolean; onCollapse: () => void; board: Column[]; revision: number; disabled: boolean; onRefresh: () => void; onApply: (snapshot: Column[], plan: AssistantPlan, revision: number) => Promise<string> }) {
+export function AssistantChat({ drawerOpen, onCloseDrawer, collapsed, onCollapse, board, boardId, revision, disabled, onRefresh, onApply }: { drawerOpen: boolean; onCloseDrawer: () => void; collapsed: boolean; onCollapse: () => void; board: Column[]; /** The board in view; none is the default board. */ boardId?: string; revision: number; disabled: boolean; onRefresh: () => void; onApply: (snapshot: Column[], plan: AssistantPlan, revision: number) => Promise<string> }) {
   const mobile = useSyncExternalStore(subscribeToViewport, () => window.matchMedia(mobileViewport).matches, () => false);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [draft, setDraft] = useState("");
@@ -56,7 +56,7 @@ export function AssistantChat({ drawerOpen, onCloseDrawer, collapsed, onCollapse
     const controller = new AbortController();
     pending.current = controller;
     try {
-      const response = await fetch("/api/assistant", {
+      const response = await fetch(boardId ? `/api/assistant?board=${encodeURIComponent(boardId)}` : "/api/assistant", {
         method: "POST", headers: { "Content-Type": "application/json" },
         signal: controller.signal,
         body: JSON.stringify({ revision, messages: boundedHistory(conversation) }),

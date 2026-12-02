@@ -1,6 +1,6 @@
 # Forma Kanban
 
-A single-board Next.js app starting with five renameable lists, list/card creation and deletion, pointer/keyboard sorting, and an AI assistant. Lists wrap into rows with vertical page scrolling. The shared board persists in SQLite; chat resets on reload.
+A Next.js Kanban app starting with one board of five renameable lists, nested boards, list/card creation and deletion, pointer/keyboard sorting, and an AI assistant. Lists wrap into rows with vertical page scrolling. The shared board persists in SQLite; chat resets on reload.
 
 Requires Node.js 24.11+ and npm.
 
@@ -16,6 +16,7 @@ Open http://localhost:3000. Changes save automatically. Conflicting saves reload
 - Moving cards: drag from the free space around a card's text, or press and hold anywhere on it on touch screens. With a card focused, Space picks it up or drops it, Left/Right change columns, Up/Down choose a position, and Escape cancels.
 - Lists: Add list creates one with a name and a color from ten swatches, or the rainbow swatch for a custom color on a wheel. Click a list's name to rename it. The delete icon asks for confirmation before deleting the list and its cards.
 - Moving lists: drag a list by the free space in its header, or long-press the header on touch screens. With the header focused, Space and the arrow keys move it.
+- Nested boards: "+ Board" along the bottom of a card gives it its own empty board and opens it; "Board" with the arrow opens it later. The board's title is the card's title, editable from either. The breadcrumb (a back link on phones) and the browser's Back button return; each board has its own `/?board=<id>` link. Deleting a card or list deletes the boards inside it, after confirmation.
 
 `npm run dev` and `npm start` run migrations and seed dummy data once. `DATABASE_PATH` defaults to `./data/kanban.sqlite`. An empty saved board is never reseeded. Keep database files out of Git.
 
@@ -23,7 +24,7 @@ Copy `frontend/.env.example` to `frontend/.env.local` to configure AI. Set `AI_P
 
 AI needs outbound HTTPS from the Node.js server. If it cannot reach the provider, restart the server in an environment with internet access; loading the board alone does not verify AI connectivity.
 
-The assistant can create, edit, and move cards, and create, rename, or delete lists. List deletion always asks for confirmation, including empty lists; Cancel leaves the whole request unapplied. To add cards to a newly created list, send a follow-up request. Providers implement `AssistantProvider.generatePlan`; current OpenAI/OpenRouter protocols live in `app/server/assistant/`. Proposals use the saved board revision and commit atomically. Recent chat and board content go to the selected provider with `store: false`; upstream retention depends on the provider.
+The assistant works on the board in view. It can create, edit, and move cards, and create, rename, or delete lists. List deletion always asks for confirmation, including empty lists; Cancel leaves the whole request unapplied. To add cards to a newly created list, send a follow-up request. Providers implement `AssistantProvider.generatePlan`; current OpenAI/OpenRouter protocols live in `app/server/assistant/`. Proposals use the saved board revision and commit atomically. Recent chat and board content go to the selected provider with `store: false`; upstream retention depends on the provider.
 
 For which checks to run, see [TESTING.md](TESTING.md); CI runs the full suite on pull requests. During development, from `frontend`:
 

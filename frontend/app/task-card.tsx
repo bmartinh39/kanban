@@ -1,7 +1,8 @@
 import type { MouseEvent, TouchEvent } from "react";
 import { useSortable } from "@dnd-kit/sortable";
-import { Trash2 } from "lucide-react";
 import type { Card, CardPriority } from "./board-state";
+import { ArrowRight, Plus, SquareKanban, Trash2 } from "lucide-react";
+import { CardBoardButton } from "./card-board-button";
 import { CardPriorityButton, PriorityLabel } from "./card-priority-button";
 import { EditableCardContent, type CardChanges } from "./editable-card-content";
 
@@ -16,9 +17,11 @@ type TaskCardProps = {
   /** Resolves to an error message, or null once saved. */
   onEdit: (changes: CardChanges) => Promise<string | null>;
   onPriority: (priority: CardPriority | null) => Promise<void>;
+  onCreateBoard: () => void;
+  onOpenBoard: (boardId: string) => void;
 };
 
-export function TaskCard({ card, columnId, busy, insertOffset = 0, onDelete, onEdit, onPriority }: TaskCardProps) {
+export function TaskCard({ card, columnId, busy, insertOffset = 0, onDelete, onEdit, onPriority, onCreateBoard, onOpenBoard }: TaskCardProps) {
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, isDragging, transform, transition } = useSortable({
     id: card.id,
     disabled: busy,
@@ -26,12 +29,12 @@ export function TaskCard({ card, columnId, busy, insertOffset = 0, onDelete, onE
     attributes: { role: "article", roleDescription: "draggable card" },
   });
   // The card is the drag source (issue #50). A mouse drags only from the free space around the text, which
-  // stays clickable and selectable; a long touch press drags from anywhere except the strip's controls.
+  // stays clickable and selectable; a long touch press drags from anywhere except the strips' controls.
   const ignore = (event: { target: EventTarget }, controls: string) => (event.target as Element).closest(controls);
   const dragListeners = listeners && {
     ...listeners,
-    onMouseDown: (event: MouseEvent) => { if (!ignore(event, ".card-strip, .editable-text, .card-editor")) listeners.onMouseDown(event); },
-    onTouchStart: (event: TouchEvent) => { if (!ignore(event, ".card-strip, .card-editor")) listeners.onTouchStart(event); },
+    onMouseDown: (event: MouseEvent) => { if (!ignore(event, ".card-strip, .card-board, .editable-text, .card-editor")) listeners.onMouseDown(event); },
+    onTouchStart: (event: TouchEvent) => { if (!ignore(event, ".card-strip, .card-board, .card-editor")) listeners.onTouchStart(event); },
   };
   const offsetX = transform?.x ?? 0;
   const offsetY = (transform?.y ?? 0) + insertOffset;
@@ -65,6 +68,7 @@ export function TaskCard({ card, columnId, busy, insertOffset = 0, onDelete, onE
       </button>
     </div>
     <EditableCardContent card={card} busy={busy} onSave={onEdit} />
+    <CardBoardButton card={card} busy={busy} onCreate={onCreateBoard} onOpen={onOpenBoard} />
   </article>;
 }
 
@@ -79,5 +83,8 @@ export function CardDragPreview({ card }: { card: Card }) {
       <h3>{card.title}</h3>
       {card.details && <p>{card.details}</p>}
     </div>
+    <span className={`card-board${card.boardId ? " has-board" : ""}`}>
+      {card.boardId ? <><SquareKanban size={13} strokeWidth={2.2} />Board<ArrowRight size={12} strokeWidth={2.6} /></> : <><Plus size={12} strokeWidth={2.6} />Board</>}
+    </span>
   </div>;
 }

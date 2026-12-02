@@ -7,7 +7,11 @@ import * as providers from "../app/server/assistant/providers";
 const command = { type: "create", list: "Ideas", sourceList: null, card: null, title: "Launch", details: null };
 let databaseBoard = initialBoard;
 let databaseRevision = 0;
-vi.mock("../app/server/db", () => ({ getBoardRepository: () => ({ read: () => ({ columns: databaseBoard, revision: databaseRevision }) }) }));
+const readBoards: (string | undefined)[] = [];
+vi.mock("../app/server/db", () => ({ getBoardRepository: () => ({ read: (id?: string) => {
+  readBoards.push(id);
+  return { columns: databaseBoard, revision: databaseRevision };
+} }) }));
 const payload = { revision: 0, messages: [{ role: "user", content: "Create Launch in Ideas" }] };
 const request = (body: unknown = payload) => new Request("http://localhost:3000/api/assistant", {
   method: "POST", headers: { origin: "http://localhost:3000" }, body: JSON.stringify(body),
@@ -35,6 +39,14 @@ describe("assistant route", () => {
     const response = await POST(request({ ...payload, board: [{ id: "fake", name: "Fake", cards: [] }] }));
     expect(response.status).toBe(200);
     expect(generatePlan).toHaveBeenCalledWith(expect.objectContaining({ board: initialBoard }));
+  });
+  it("plans against the board in view (issue #77)", async () => {
+    const generatePlan = vi.fn().mockResolvedValue({ message: "Which list?", operations: [] });
+    vi.spyOn(providers, "createAssistantProvider").mockReturnValueOnce({ generatePlan });
+    readBoards.length = 0;
+    const nested = new Request("http://localhost:3000/api/assistant?board=b1", { method: "POST", headers: { origin: "http://localhost:3000" }, body: JSON.stringify(payload) });
+    expect((await POST(nested)).status).toBe(200);
+    expect(readBoards[0]).toBe("b1");
   });
   it("rejects stale revisions before inference", async () => {
     const generatePlan = vi.fn();

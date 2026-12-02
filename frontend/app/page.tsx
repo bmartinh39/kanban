@@ -1,14 +1,17 @@
 "use client";
 
-import { useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from "react";
+import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { flushSync } from "react-dom";
 import { DndContext, DragOverlay, KeyboardSensor, MouseSensor, TouchSensor, useSensor, useSensors, type DragCancelEvent, type DragEndEvent, type DragOverEvent } from "@dnd-kit/core";
-import { Bot, Columns3, LayoutGrid, Plus } from "lucide-react";
+import { Bot, Plus, SquareKanban } from "lucide-react";
 import { columnCoordinates } from "./keyboard-coordinates";
 import { boardCollisionDetection } from "./drag-collision";
 import { createDragAnnouncements, getCardMove, getListMove } from "./drag-announcements";
 import { boardReducer, type BoardCommand, type Card, type CardPriority, type Column } from "./board-state";
-import { useBoard } from "./use-board";
+import { boardInUrl, fetchBoard, useBoard } from "./use-board";
+import type { BoardSnapshot } from "./board-commands";
+import { BoardHeader } from "./board-header";
+import { boardHref, openInPlace } from "./board-links";
 import { AssistantChat } from "./assistant-chat";
 import { DeleteCardDialog, DeleteListDialog } from "./delete-list-dialog";
 import { prepareActions, type AssistantPlan } from "./assistant-commands";
@@ -84,6 +87,77 @@ export default function Home() {
   const createdList = useRef<string | null>(null);
   const deletedList = useRef(false);
   const deletedCardColumn = useRef<string | null>(null);
+  const boardTitle = useRef<HTMLHeadingElement>(null);
+  const navigating = useRef(false);
+  const transitions = useRef(0);
+
+  // Each board has its own URL (issue #77). Moving between boards keeps this page, so the assistant's
+  // conversation and draft survive. The next board is read first, then swapped in by a view transition: the
+  // card grows into its board, and going back shrinks the board into its card.
+  async function openBoard(boardId: string | undefined, push = true) {
+    if (navigating.current || storage.saving) return;
+    navigating.current = true;
+    try {
+      let next: BoardSnapshot | undefined;
+      // A missing board or failed read is shown by show(), which loads the board again and reports it.
+      try { next = await fetchBoard(boardId); } catch { /* next stays undefined */ }
+      if (push) window.history.pushState(null, "", boardHref(boardId));
+      const leaving = storage.current.current?.path;
+      const opening = next?.path && (leaving ? next.path.at(-2)?.boardId === leaving.at(-1)!.boardId : next.path.length === 2);
+      // Going up: the card on the destination board that leads down to the board being left.
+      const up = !leaving ? -1 : boardId === undefined ? 0 : leaving.findIndex(board => board.boardId === boardId);
+      const intoCard = up >= 0 && up < leaving!.length - 1 ? leaving![up + 1].cardId : undefined;
+      const morph = (cardId?: string) => Array.from(document.querySelectorAll<HTMLElement>("[data-testid]"))
+        .find(element => cardId && element.dataset.testid === `card-${cardId}`);
+      const root = document.documentElement;
+      const frame = document.querySelector<HTMLElement>(".app-shell main")!;
+      // The growing panel (data-board-morph) runs between the card and the board frame. The board frame that is
+      // not the panel (data-board-fade) fades out when opening and fades in when going back.
+      const mark = (panel?: Element, fading?: Element) => {
+        document.querySelectorAll("[data-board-morph], [data-board-fade]").forEach(element => {
+          element.removeAttribute("data-board-morph");
+          element.removeAttribute("data-board-fade");
+        });
+        panel?.setAttribute("data-board-morph", "");
+        fading?.setAttribute("data-board-fade", "");
+      };
+      const update = () => {
+        flushSync(() => { setDropPreview(null); storage.show(boardId, next); });
+        if (root.dataset.boardTransition === "morph") mark(opening ? frame : morph(intoCard), opening ? undefined : frame);
+        window.scrollTo(0, 0);
+        boardTitle.current?.focus({ preventScroll: true });
+      };
+      if (!next || !document.startViewTransition) return update();
+      const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      const source = opening ? morph(next.path!.at(-1)!.cardId) : intoCard ? frame : undefined;
+      root.dataset.boardTransition = reduced || !source ? "fade" : "morph";
+      if (!reduced && source) mark(source, opening ? frame : undefined);
+      const transition = document.startViewTransition(update);
+      const ticket = ++transitions.current;
+      // Clean up after the animation unless a newer transition (say, a quick Back) already replaced it.
+      void transition.finished.catch(() => {}).then(() => {
+        if (ticket !== transitions.current) return;
+        delete root.dataset.boardTransition;
+        mark();
+      });
+      await transition.updateCallbackDone.catch(() => {});
+    } finally { navigating.current = false; }
+  }
+  // Back and Forward show the board in the URL they land on.
+  const onPopState = useEffectEvent(() => void openBoard(boardInUrl(), false));
+  useEffect(() => {
+    const handler = () => onPopState();
+    window.addEventListener("popstate", handler);
+    return () => window.removeEventListener("popstate", handler);
+  }, []);
+  const path = storage.snapshot?.path;
+  const title = path?.at(-1)!.title ?? "Project board";
+  useEffect(() => { document.title = `Forma | ${title}`; }, [title]);
+
+  async function createBoard(cardId: string) {
+    const boardId = crypto.randomUUID();
+    if (!await saveCommand({ type: "create-board", cardId, boardId })) await openBoard(boardId);
+  }
 
   // Lists and cards resize between two layouts. A view transition morphs each box once and
   // crossfades its re-wrapped text, instead of re-wrapping on every animation frame.
@@ -148,7 +222,8 @@ export default function Home() {
       setAddingTo(null);
       setAddingList(false);
     });
-    addTrigger.current?.focus();
+    // The empty board's Add list button is gone once a list exists; the toolbar's takes its place.
+    (addTrigger.current?.isConnected ? addTrigger.current : document.querySelector<HTMLButtonElement>(".add-list"))?.focus();
   }
   async function addCard(columnId: string, id: string, title: string, details: string, priority?: CardPriority) {
     const error = await saveCommand({ type: "add", columnId, card: priority ? { id, title, details, priority } : { id, title, details } });
@@ -223,7 +298,10 @@ export default function Home() {
   if (!storage.snapshot) {
     return <main className="board-loading">
       <h1>Forma</h1>
-      {storage.loading ? <p role="status">Loading your board...</p> : <>
+      {storage.missing ? <>
+        <p role="alert">This board no longer exists.</p>
+        <a className="primary-button" href={boardHref()} onClick={event => openInPlace(event, () => void openBoard(undefined))}>Go to Project board</a>
+      </> : storage.loading ? <p role="status">Loading your board...</p> : <>
         <p role="alert">{storage.error}</p>
         <button className="primary-button" onClick={() => void storage.load()}>Retry loading board</button>
       </>}
@@ -249,11 +327,12 @@ export default function Home() {
     </header>
     <main>
       <div className="board-toolbar">
-        <div className="board-label"><LayoutGrid size={19} aria-hidden="true" /><h1>Project board</h1></div>
+        <BoardHeader path={path} titleRef={boardTitle} busy={busy} onNavigate={boardId => void openBoard(boardId)}
+          onRename={name => saveCommand({ type: "edit", cardId: path!.at(-1)!.cardId!, title: name })} />
         <span className="save-status" aria-live="polite">{saveStatus}</span>
-        <button className="primary-button add-list" aria-disabled={busy || activeId !== null} onClick={openAddList}>
+        {board.length > 0 && <button className="primary-button add-list" aria-disabled={busy || activeId !== null} onClick={openAddList}>
           <Plus size={16} aria-hidden="true" /> Add list
-        </button>
+        </button>}
       </div>
       {storage.error && <div className="storage-error">
         <p role="alert">{storage.error}</p>
@@ -290,9 +369,18 @@ export default function Home() {
             onRename={name => saveCommand({ type: "rename", columnId: column.id, name: name.trim() })}
             onEdit={(cardId, changes) => saveCommand({ type: "edit", cardId, ...changes })}
             onPriority={(cardId, priority) => dispatch({ type: "set-priority", cardId, priority })}
+            onCreateBoard={cardId => void createBoard(cardId)}
+            onOpenBoard={boardId => void openBoard(boardId)}
             />)}
           </BoardLane>)}</div>
-          {!board.length && <div className="empty-board"><Columns3 size={25} /><p>Add a list to get started.</p></div>}
+          {!board.length && <section className="empty-board" aria-labelledby="empty-board-title">
+            <span className="empty-board-icon"><SquareKanban size={26} strokeWidth={1.8} aria-hidden="true" /></span>
+            <h2 id="empty-board-title">This board is empty</h2>
+            <p>Add a list to start organizing {title}.</p>
+            <button className="primary-button add-list" aria-disabled={busy} onClick={openAddList}>
+              <Plus size={16} aria-hidden="true" /> Add list
+            </button>
+          </section>}
         </div>
         <DragOverlay>{activeCard ? <CardDragPreview card={activeCard} /> : activeList && <ListDragPreview column={activeList} />}</DragOverlay>
       </DndContext>
@@ -302,6 +390,7 @@ export default function Home() {
         collapsed={assistantCollapsed}
         onCollapse={() => collapseAssistant(true, () => assistantLauncher.current?.focus())}
         board={board}
+        boardId={path?.at(-1)!.boardId}
         revision={storage.snapshot.revision}
         disabled={busy}
         onRefresh={() => void storage.load()}

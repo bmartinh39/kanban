@@ -30,6 +30,8 @@ type BoardColumnProps = {
   /** Resolves to an error message, or null once saved. */
   onEdit: (cardId: string, changes: CardChanges) => Promise<string | null>;
   onPriority: (cardId: string, priority: CardPriority | null) => Promise<void>;
+  onCreateBoard: (cardId: string) => void;
+  onOpenBoard: (boardId: string, cardId: string) => void;
 };
 
 /** Where a card dragged in from another column would land, and the gap that previews it. */
@@ -49,7 +51,7 @@ function useInsertionPreview(column: Column, index: number, visibleLane: number)
   return { setNodeRef, isOver, inserting, insertionIndex, gapHeight, insertionTop };
 }
 
-export function BoardColumn({ column, index, visibleLane, laneCount, dropBefore, busy, onAdd, onDelete, onDeleteList, onRename, onEdit, onPriority }: BoardColumnProps) {
+export function BoardColumn({ column, index, visibleLane, laneCount, dropBefore, busy, onAdd, onDelete, onDeleteList, onRename, onEdit, onPriority, onCreateBoard, onOpenBoard }: BoardColumnProps) {
   const { setNodeRef, isOver, inserting, insertionIndex, gapHeight, insertionTop } = useInsertionPreview(column, index, visibleLane);
   // Like a card title (issue #60), the name is edited in place: click or Enter starts, Enter or leaving saves,
   // Escape cancels. The draft stays open until the save is confirmed.
@@ -189,6 +191,8 @@ export function BoardColumn({ column, index, visibleLane, laneCount, dropBefore,
           onDelete={trigger => onDelete(card, trigger)}
           onEdit={changes => onEdit(card.id, changes)}
           onPriority={priority => onPriority(card.id, priority)}
+          onCreateBoard={() => onCreateBoard(card.id)}
+          onOpenBoard={boardId => onOpenBoard(boardId, card.id)}
         />)}
       </SortableContext>
       {!column.cards.length && !inserting && <div className="empty-column">

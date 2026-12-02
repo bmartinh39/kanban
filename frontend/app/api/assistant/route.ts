@@ -4,7 +4,7 @@ import { validRevision } from "../../board-commands";
 import { getBoardRepository } from "../../server/db";
 import { chatHistoryByteLimit, chatHistoryLimit, chatMessageCharacterLimit, utf8Bytes } from "../../limits";
 import { BoardConflict } from "../../server/db/repository";
-import { boardError, HttpError, json, readBody } from "../../server/board-http";
+import { boardError, boardParameter, HttpError, json, readBody } from "../../server/board-http";
 import { AssistantConfigurationError, AssistantConnectionError } from "../../server/assistant/provider";
 import { createAssistantProvider } from "../../server/assistant/providers";
 
@@ -43,7 +43,8 @@ export async function POST(request: Request) {
   try {
     body = await readBody(request);
     if (!validRevision(body.revision) || !validMessages(body.messages)) throw new HttpError(400, "Send a valid revision and conversation.");
-    const snapshot = getBoardRepository().read();
+    // The board in view (issue #77); without `?board`, the default board.
+    const snapshot = getBoardRepository().read(boardParameter(request));
     board = snapshot.columns;
     revision = snapshot.revision;
     if (body.revision !== revision) throw new BoardConflict();
