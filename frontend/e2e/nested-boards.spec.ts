@@ -151,10 +151,11 @@ test("the assistant keeps its draft while moving between boards", async ({ page 
   await expect(draft).toHaveValue("Plan the guest list");
 });
 
-test("the assistant gives a card a board with a list, then deletes a list on that board after naming it (issue #78)", async ({ page, workspace }) => {
+test("the assistant builds a board with a list and a card in one request, then deletes the list after naming its board (issue #78)", async ({ page, workspace }) => {
   const operation = (fields: Record<string, unknown>) => ({ type: "create", board: null, list: null, sourceBoard: null, sourceList: null, card: null, title: null, details: null, ...fields });
   const replies = [
-    [operation({ type: "create-board", card: "Rethink the welcome email" }), operation({ type: "create-list", board: "Rethink the welcome email", title: "Drafts" })],
+    [operation({ type: "create-board", card: "Rethink the welcome email" }), operation({ type: "create-list", board: "Rethink the welcome email", title: "Drafts" }),
+      operation({ board: "Rethink the welcome email", list: "Drafts", title: "Subject line" })],
     [operation({ type: "delete-list", board: "Rethink the welcome email", list: "Drafts" })],
   ];
   await page.route("**/api/assistant", route => route.fulfill({ json: {
@@ -167,13 +168,14 @@ test("the assistant gives a card a board with a list, then deletes a list on tha
     await panel.getByLabel("What would you like to change?").fill(text);
     await panel.getByRole("button", { name: "Send" }).click();
   };
-  await ask("Give the welcome email a board with a Drafts list");
+  await ask("Give the welcome email a board with a Drafts list and a Subject line card");
   await expect(panel.getByRole("log")).toContainText('Created a board for "Rethink the welcome email".');
   await expect(panel.getByRole("log")).toContainText('Created list "Drafts" on "Rethink the welcome email".');
+  await expect(panel.getByRole("log")).toContainText('Created "Subject line" in Drafts on "Rethink the welcome email".');
 
   await ask("Delete Drafts there");
   const dialog = page.getByRole("dialog", { name: "Delete this list?" });
-  await expect(dialog).toContainText("Delete the empty list Drafts on Project board > Rethink the welcome email?");
+  await expect(dialog).toContainText("Deleting Drafts on Project board > Rethink the welcome email also deletes its 1 card.");
   await dialog.getByRole("button", { name: "Delete list", exact: true }).click();
   await expect(panel.getByRole("log")).toContainText('Deleted list "Drafts" on "Rethink the welcome email" and its cards.');
   if (await page.getByRole("button", { name: "Close assistant" }).isVisible()) await page.getByRole("button", { name: "Close assistant" }).click();

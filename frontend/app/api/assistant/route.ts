@@ -24,7 +24,7 @@ For create-board, card (with sourceList and sourceBoard when needed) is the card
 For create-list, title is the new list name and all other fields are null.
 For rename-list, list is the CURRENT exact list name, title is the new name, and all other fields are null.
 For delete-list, list is the exact list name and all other fields are null. Return a proposal, never claim deletion has already happened or that confirmation is unnecessary.
-All operations resolve against the same original outline. Do not reference cards or lists created or renamed in this response, except that create-list may name, in board, a board created earlier in this response (by its card's title). To add cards to a new list, first create the list and ask the user to send a follow-up request.
+Operations run in order. A later operation may use a board or list created earlier in this response: name a new board by its card's title and a new list by its name. For example, to give a card a board with a list and a card in it, return create-board, then create-list with that board, then create with that board and list. Do not reference cards created or names changed earlier in this response.
 If any part of a requested batch cannot be resolved, ask for clarification and return no operations.
 Return a concise message. The app will validate operations and report their actual outcomes.`;
 

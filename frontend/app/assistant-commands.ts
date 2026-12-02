@@ -120,8 +120,10 @@ export function prepareActions(workspace: AssistantWorkspace, plan: AssistantPla
       : `Board ${quoted(name)} was not found. Specify an existing board. No changes were made.`);
     return matches[0];
   }
+  // Lists created earlier in this batch count too, so one request can build a board, its lists and their cards.
   function findList(board: OutlineBoard, name: string | null) {
-    const matches = name === null ? [] : board.columns.filter(column => normalized(column.name) === normalized(name));
+    const lists = [...board.columns, ...created.get(board.id) ?? []];
+    const matches = name === null ? [] : lists.filter(column => normalized(column.name) === normalized(name));
     if (matches.length !== 1) throw new Error(matches.length
       ? `More than one list is named ${quoted(name!)}${on(board)}. Rename a list to make the target clear. No changes were made.`
       : `List ${quoted(name ?? "")} was not found${on(board)}. Specify an existing list. No changes were made.`);

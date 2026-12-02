@@ -222,6 +222,21 @@ describe("assistant across boards (issue #78)", () => {
     expect(message).toBe('Created a board for "Plain".\nCreated list "Guests" on "Plain".\nCreated list "Venue" on "Plain".');
     expect(() => prepareActions(workspace(), plan(operation({ type: "create-board", card: "Wedding" })))).toThrow('"Wedding" already has a board.');
   });
+  it("builds a board, a list on it and a card in that list in one request", () => {
+    const { actions, message } = prepareActions(workspace(), plan(
+      operation({ type: "create-board", card: "Plain" }),
+      operation({ type: "create-list", board: "Plain", title: "Drafts" }),
+      operation({ board: "Plain", list: "drafts", title: "Subject line" }),
+      operation({ list: "Done", title: "Ship it" }),
+    ));
+    const boardId = (actions[0] as { boardId: string }).boardId;
+    const listId = (actions[1] as { listId: string }).listId;
+    expect(actions.slice(1, 3)).toEqual([
+      { type: "create-list", listId, name: "Drafts", color: "#b0b9c8", lane: 0, boardId },
+      { type: "add", columnId: listId, card: { id: expect.any(String), title: "Subject line", details: "" } },
+    ]);
+    expect(message).toBe('Created a board for "Plain".\nCreated list "Drafts" on "Plain".\nCreated "Subject line" in Drafts on "Plain".\nCreated "Ship it" in Done.');
+  });
   it("explains a card operation that names no card instead of reporting an empty title", () => {
     for (const type of ["edit", "move", "create-board"] as const) {
       expect(() => prepareActions(workspace(), plan(operation({ type, card: type === "move" ? null : " ", list: "Done" }))))
