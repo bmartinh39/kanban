@@ -4,9 +4,9 @@ import { isListColor } from "./list-colors";
 
 /**
  * One board as saved. `path` is present only on a nested board (issue #76): the boards from its top-level board
- * down to this one, each with the card that owns it. The owning card's title is the board's title.
+ * down to this one. A nested board's title is its owning card's title; a top-level board is "Project board".
  */
-export type BoardSnapshot = { columns: Column[]; revision: number; path?: { boardId: string; cardId?: string; title?: string }[] };
+export type BoardSnapshot = { columns: Column[]; revision: number; path?: { boardId: string; title: string; cardId?: string }[] };
 /** Every saved board by id. `cardId` is the card that owns the board, or null for a top-level board. */
 export type Workspace = Map<string, { cardId: string | null; columns: Column[] }>;
 
@@ -73,20 +73,26 @@ const allColumns = (workspace: Workspace) => [...workspace.values()].flatMap(boa
 const boardOfCard = (workspace: Workspace, cardId: string) =>
   [...workspace].find(([, board]) => board.columns.some(column => column.cards.some(card => card.id === cardId)))?.[0];
 
+const boardOfColumn = (workspace: Workspace, columnId: string) =>
+  [...workspace].find(([, board]) => board.columns.some(column => column.id === columnId))?.[0];
+
 /**
- * Applies a batch to the board `boardId` of a whole workspace (issue #76). Commands target that board's cards and
- * lists; only a card move may name a list on another board. IDs are unique across all boards. Boards owned by a
- * deleted card or list are deleted with it, recursively.
+ * Applies a batch to a whole workspace (issue #76). Card and list IDs are unique across all boards, so each command
+ * applies on the board holding its card or list; a new list goes on board `boardId`. A card move may name a list on
+ * another board. Boards owned by a deleted card or list are deleted with it, recursively.
  */
 export function applyWorkspaceCommands(workspace: Workspace, boardId: string, actions: BoardCommand[]): Workspace {
   return actions.reduce((current, action) => {
-    const board = current.get(boardId)!;
     const columns = allColumns(current);
     const usedIds = new Set([...columns.map(column => column.id), ...columns.flatMap(column => column.cards.map(card => card.id))]);
     if (action.type === "add" && usedIds.has(action.card.id)) throw new InvalidCommand("This card ID is already in use.");
     if (action.type === "create-list" && usedIds.has(action.listId)) throw new InvalidCommand("This list ID is already in use.");
-    if (action.type === "move" && !board.columns.some(column => column.id === action.columnId)) return moveAcrossBoards(current, boardId, action);
-    const next = new Map(current).set(boardId, { ...board, columns: applyCommands(board.columns, [action]) });
+    // Unknown targets fall back to `boardId`, where applyCommands reports them.
+    const home = (action.type === "create-list" ? boardId
+      : "cardId" in action ? boardOfCard(current, action.cardId) : boardOfColumn(current, action.columnId)) ?? boardId;
+    const board = current.get(home)!;
+    if (action.type === "move" && !board.columns.some(column => column.id === action.columnId)) return moveAcrossBoards(current, home, action);
+    const next = new Map(current).set(home, { ...board, columns: applyCommands(board.columns, [action]) });
     if (action.type === "create-board") {
       if ([...current.values()].some(item => item.cardId === action.cardId)) throw new InvalidCommand("This card already has a board.");
       if (current.has(action.boardId)) throw new InvalidCommand("This board ID is already in use.");
@@ -100,8 +106,9 @@ function moveAcrossBoards(workspace: Workspace, boardId: string, action: Extract
   const source = workspace.get(boardId)!;
   const card = source.columns.flatMap(column => column.cards).find(item => item.id === action.cardId);
   if (!card) throw new InvalidCommand("The target card no longer exists.");
-  const [targetId, target] = [...workspace].find(([, board]) => board.columns.some(column => column.id === action.columnId)) ?? [];
-  if (!targetId || !target) throw new InvalidCommand("The target column no longer exists.");
+  const targetId = boardOfColumn(workspace, action.columnId);
+  if (!targetId) throw new InvalidCommand("The target column no longer exists.");
+  const target = workspace.get(targetId)!;
   const destination = target.columns.find(column => column.id === action.columnId)!;
   if (action.index !== undefined && action.index > destination.cards.length) throw new InvalidCommand("Invalid card position.");
   // Walk up the owning cards from the destination board; meeting this card would make a cycle.

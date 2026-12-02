@@ -5,6 +5,8 @@ import type { Card, CardPriority, Column } from "../../board-state";
 type CardRow = Omit<Card, "priority" | "boardId"> & { column_id: string; priority: CardPriority | null; board_id: string | null };
 type OwnerRow = { cardId: string; title: string; parentId: string };
 
+const topLevelTitle = "Project board";
+
 export class BoardConflict extends Error {
   constructor() { super("The board changed in another tab. The latest board has been loaded. Review it and try again."); }
 }
@@ -15,8 +17,8 @@ export class BoardNotFound extends Error {
 
 /**
  * Reads and saves one board at a time (issue #76). Every save is checked against, and bumps, the single
- * database-wide revision, so a save on any board makes other tabs reload. Without an id, the first top-level
- * board is used.
+ * database-wide revision, so a save on any board makes other tabs reload. A save may change cards and lists on
+ * any board and returns the board it names. Without an id, the first top-level board is used.
  */
 export function boardRepository(db: Database.Database) {
   function boardId(id?: string): string {
@@ -45,7 +47,7 @@ export function boardRepository(db: Database.Database) {
     const path: NonNullable<BoardSnapshot["path"]> = [];
     for (let at: string | undefined = current; at;) {
       const row = owner.get(at) as OwnerRow | undefined;
-      path.unshift(row ? { boardId: at, cardId: row.cardId, title: row.title } : { boardId: at });
+      path.unshift(row ? { boardId: at, title: row.title, cardId: row.cardId } : { boardId: at, title: topLevelTitle });
       at = row?.parentId;
     }
     const snapshot: BoardSnapshot = { revision, columns: columnsOf(current) };

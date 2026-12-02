@@ -65,7 +65,7 @@ describe("nested boards (issue #76)", () => {
     expect(saved.revision).toBe(1);
     expect(saved.columns[0].cards[0]).toEqual({ ...initialBoard[0].cards[0], boardId: "b1" });
     expect(saved).not.toHaveProperty("path");
-    expect(repo.read("b1")).toEqual({ revision: 1, columns: [], path: [{ boardId: "main" }, { boardId: "b1", cardId: "c1", title: initialBoard[0].cards[0].title }] });
+    expect(repo.read("b1")).toEqual({ revision: 1, columns: [], path: [{ boardId: "main", title: "Project board" }, { boardId: "b1", cardId: "c1", title: initialBoard[0].cards[0].title }] });
     for (const action of [
       { type: "create-board", cardId: "c1", boardId: "other" },
       { type: "create-board", cardId: "c2", boardId: "b1" },
@@ -81,13 +81,18 @@ describe("nested boards (issue #76)", () => {
   it("saves lists and cards on a nested board with IDs unique across boards and deep paths", () => {
     const repo = nest();
     expect(repo.read("b2")).toEqual({ revision: 3, columns: [{ id: "l2", name: "l2", color: "#6fd6a8", lane: 0, cards: [{ id: "n2", title: "n2", details: "" }] }],
-      path: [{ boardId: "main" }, { boardId: "b1", cardId: "c1", title: initialBoard[0].cards[0].title }, { boardId: "b2", cardId: "n1", title: "n1" }] });
+      path: [{ boardId: "main", title: "Project board" }, { boardId: "b1", cardId: "c1", title: initialBoard[0].cards[0].title }, { boardId: "b2", cardId: "n1", title: "n1" }] });
     expect(repo.read("b1").columns[0].cards).toEqual([{ id: "n1", title: "n1", details: "", boardId: "b2" }]);
     expect(() => repo.mutate(3, [add("l2", "c1")], "b2")).toThrow("card ID is already in use");
     expect(() => repo.mutate(3, [list("ideas")], "b2")).toThrow("list ID is already in use");
-    expect(() => repo.mutate(3, [{ type: "edit", cardId: "c2", title: "Other board" }], "b2")).toThrow("no longer exists");
-    expect(repo.mutate(3, [{ type: "edit", cardId: "c1", title: "Renamed" }]).columns[0].cards[0]).toMatchObject({ title: "Renamed", boardId: "b1" });
-    expect(repo.read("b1").path?.[1].title).toBe("Renamed");
+    expect(() => repo.mutate(3, [{ type: "edit", cardId: "missing", title: "Gone" }], "b2")).toThrow("no longer exists");
+    // Renaming board b1 from inside it edits its owning card on the parent board and returns b1.
+    const renamed = repo.mutate(3, [{ type: "edit", cardId: "c1", title: "Renamed" }, { type: "rename", columnId: "ideas", name: "Parent list" }], "b1");
+    expect(renamed.revision).toBe(4);
+    expect(renamed.columns.map(column => column.id)).toEqual(["l1"]);
+    expect(renamed.path?.[1]).toEqual({ boardId: "b1", cardId: "c1", title: "Renamed" });
+    expect(repo.read().columns[0]).toMatchObject({ name: "Parent list", cards: [{ id: "c1", title: "Renamed", boardId: "b1" }, { id: "c2" }, { id: "c3" }] });
+    expect(repo.mutate(4, [list("l3")], "b2").columns.map(column => column.id)).toEqual(["l2", "l3"]);
   });
 
   it("deletes owned boards recursively with a card or a list, in the same transaction", () => {
@@ -113,7 +118,7 @@ describe("nested boards (issue #76)", () => {
     const planned = repo.read().columns[1].cards;
     expect(planned.map(card => card.id)).toEqual(["n2", "c4", "c5", "n1"]);
     expect(planned[3].boardId).toBe("b2");
-    expect(repo.read("b2").path).toEqual([{ boardId: "main" }, { boardId: "b2", cardId: "n1", title: "n1" }]);
+    expect(repo.read("b2").path).toEqual([{ boardId: "main", title: "Project board" }, { boardId: "b2", cardId: "n1", title: "n1" }]);
     repo.mutate(5, [{ type: "move", cardId: "c2", columnId: "l1" }, { type: "delete", cardId: "c1" }]);
     expect(() => repo.read("b1")).toThrow("no longer exists");
     expect(repo.read().columns[0].cards.map(card => card.id)).toEqual(["c3"]);
@@ -127,12 +132,13 @@ describe("nested boards (issue #76)", () => {
     expect(() => repo.mutate(3, [{ type: "move", cardId: "n1", columnId: "l2" }], "b1")).toThrow("its own board");
     expect(() => repo.mutate(3, [{ type: "move", cardId: "c2", columnId: "l2", index: 2 }])).toThrow("Invalid card position");
     expect(() => repo.mutate(3, [{ type: "move", cardId: "c2", columnId: "missing" }])).toThrow("column no longer exists");
-    expect(() => repo.mutate(3, [{ type: "move", cardId: "n2", columnId: "ideas" }])).toThrow("card no longer exists");
+    expect(() => repo.mutate(3, [{ type: "move", cardId: "missing", columnId: "l2" }])).toThrow("card no longer exists");
     expect(repo.read().revision).toBe(3);
-    const saved = repo.mutate(3, [{ type: "move", cardId: "c2", columnId: "l2", index: 0 }, { type: "move", cardId: "c3", columnId: "l1" }]);
-    expect(saved.columns[0].cards.map(card => card.id)).toEqual(["c1"]);
+    const saved = repo.mutate(3, [{ type: "move", cardId: "c2", columnId: "l2", index: 0 }, { type: "move", cardId: "c3", columnId: "l1" }, { type: "move", cardId: "c4", columnId: "l1", index: 0 }], "b2");
+    expect(saved.columns[0].cards.map(card => card.id)).toEqual(["c2", "n2"]);
+    expect(repo.read().columns.slice(0, 2).map(column => column.cards.map(card => card.id))).toEqual([["c1"], ["c5"]]);
     expect(repo.read("b2").columns[0].cards.map(card => card.id)).toEqual(["c2", "n2"]);
-    expect(repo.read("b1").columns[0].cards.map(card => card.id)).toEqual(["n1", "c3"]);
+    expect(repo.read("b1").columns[0].cards.map(card => card.id)).toEqual(["c4", "n1", "c3"]);
     expect(db.prepare("SELECT id, position FROM cards WHERE column_id = 'l2' ORDER BY position").all()).toEqual([{ id: "c2", position: 0 }, { id: "n2", position: 1 }]);
   });
 
