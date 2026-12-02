@@ -222,6 +222,12 @@ describe("assistant across boards (issue #78)", () => {
     expect(message).toBe('Created a board for "Plain".\nCreated list "Guests" on "Plain".\nCreated list "Venue" on "Plain".');
     expect(() => prepareActions(workspace(), plan(operation({ type: "create-board", card: "Wedding" })))).toThrow('"Wedding" already has a board.');
   });
+  it("explains a card operation that names no card instead of reporting an empty title", () => {
+    for (const type of ["edit", "move", "create-board"] as const) {
+      expect(() => prepareActions(workspace(), plan(operation({ type, card: type === "move" ? null : " ", list: "Done" }))))
+        .toThrow("The assistant did not say which card to change. Try again, naming the card. No changes were made.");
+    }
+  });
   it("names the board and nested boards of lists deleted elsewhere for the confirmation", () => {
     const { actions, deletedLists } = prepareActions(workspace(), plan(operation({ type: "delete-list", board: "Wedding", list: "Music" })));
     expect(actions).toEqual([{ type: "delete-list", columnId: "music" }]);

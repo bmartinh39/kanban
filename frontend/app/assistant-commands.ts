@@ -164,6 +164,8 @@ export function prepareActions(workspace: AssistantWorkspace, plan: AssistantPla
       outcomes.push(`Created ${quoted(operation.title.trim())} in ${clip(column.name, nameDisplayLimit)}${on(board)}.`);
       continue;
     }
+    // A card operation that names no card is the model's mistake, not a missing card.
+    if (!operation.card?.trim()) throw new Error("The assistant did not say which card to change. Try again, naming the card. No changes were made.");
     const home = findBoard(operation.sourceBoard);
     const source = operation.sourceList === null ? home.columns : [findList(home, operation.sourceList)];
     const matches = source.flatMap(column => column.cards.filter(card =>
