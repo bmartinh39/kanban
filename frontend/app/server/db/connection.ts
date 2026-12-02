@@ -4,7 +4,7 @@ import { dirname, resolve } from "node:path";
 import { initialBoard } from "../../board-state.ts";
 
 // Numbered SQL migrations are kept together with the connection for startup and backups.
-const migrations = [
+export const migrations = [
   `CREATE TABLE board_state (id INTEGER PRIMARY KEY CHECK (id = 1), revision INTEGER NOT NULL CHECK (revision >= 0));
    CREATE TABLE columns (id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL CHECK (length(trim(name)) > 0), position INTEGER NOT NULL CHECK (position >= 0));
    CREATE TABLE cards (id TEXT PRIMARY KEY NOT NULL, column_id TEXT NOT NULL REFERENCES columns(id), title TEXT NOT NULL CHECK (length(trim(title)) > 0), details TEXT NOT NULL DEFAULT '', position INTEGER NOT NULL CHECK (position >= 0));
@@ -31,7 +31,8 @@ const migrations = [
      WHERE earlier.position < columns.position OR (earlier.position = columns.position AND earlier.id < columns.id)) % 3;`,
   // Issue #76: nested boards. Every list belongs to a board, and a card owns at most one board, whose title is the
   // card's title. A board without an owning card is top-level; the existing lists move to top-level board "main".
-  // Deleting a card or list deletes its boards, recursively. IF NOT EXISTS lets older migration tests replay.
+  // Deleting a card or list deletes its boards, recursively. Its IF NOT EXISTS / OR IGNORE guards are no-ops on a
+  // real version-5 database; the SQL stays as released because deployed databases may already have run it (#82).
   `CREATE TABLE IF NOT EXISTS boards (id TEXT PRIMARY KEY NOT NULL, card_id TEXT UNIQUE REFERENCES cards(id) ON DELETE CASCADE);
    INSERT OR IGNORE INTO boards (id) VALUES ('main');
    CREATE TABLE columns_next (id TEXT PRIMARY KEY NOT NULL, board_id TEXT NOT NULL REFERENCES boards(id) ON DELETE CASCADE, name TEXT NOT NULL CHECK (length(trim(name)) > 0), position INTEGER NOT NULL CHECK (position >= 0),

@@ -6,9 +6,17 @@ import Database from "better-sqlite3";
 import { openDatabase } from "../app/server/db/connection";
 import { boardRepository } from "../app/server/db/repository";
 import { initialBoard } from "../app/board-state";
+import { insertBoard, legacyDatabase } from "./legacy-database";
 
 let folder: string;
 let db: Database.Database;
+/** Opens, migrating, a database an older release left at `version` (issue #82). */
+function upgrade(version: number, seed: (old: Database.Database) => void, name = "old.sqlite") {
+  db.close();
+  legacyDatabase(join(folder, name), version, seed);
+  db = openDatabase(join(folder, name), true);
+  return boardRepository(db);
+}
 beforeEach(() => { folder = mkdtempSync(join(tmpdir(), "kanban-db-")); db = openDatabase(join(folder, "board.sqlite"), true); });
 afterEach(() => { if (db.open) db.close(); rmSync(folder, { recursive: true, force: true }); });
 
@@ -77,11 +85,12 @@ describe("SQLite persistence", () => {
     expect(db.pragma("busy_timeout", { simple: true })).toBe(5000);
   });
   it("upgrades a saved board to support optional priorities without changing its revision or cards", () => {
-    const existing = boardRepository(db).mutate(0, [{ type: "edit", cardId: "c1", title: "Existing card" }]);
-    db.exec("ALTER TABLE cards DROP COLUMN priority; ALTER TABLE columns DROP COLUMN color; ALTER TABLE columns DROP COLUMN lane; PRAGMA user_version = 1;");
-    db.close(); db = openDatabase(join(folder, "board.sqlite"), true);
-    const repo = boardRepository(db);
-    expect(repo.read()).toEqual(existing);
+    const columns = structuredClone(initialBoard);
+    columns[0].cards[0].title = "Existing card";
+    const repo = upgrade(1, old => insertBoard(old, columns, 1));
+    // Version 1 had no colors or lanes; their migrations derive them from the list order, as the seed shows them.
+    const existing = repo.read();
+    expect(existing).toEqual({ revision: 1, columns });
     const priority = { type: "set-priority", cardId: "c1", priority: "medium" };
     const saved = repo.mutate(existing.revision, [priority]);
     expect(saved.columns[0].cards[0]).toEqual({ ...existing.columns[0].cards[0], priority: "medium" });
@@ -93,13 +102,12 @@ describe("SQLite persistence", () => {
     expect(() => db.prepare("UPDATE cards SET priority = 'other' WHERE id = 'c1'").run()).toThrow("CHECK");
   });
   it("maps retired priorities to the four levels and bumps the revision only when a card changed (issue #44)", () => {
-    const reopenAtVersion2 = (priorities: Record<string, string>) => {
-      db.exec("DROP TABLE cards; CREATE TABLE cards (id TEXT PRIMARY KEY NOT NULL, column_id TEXT NOT NULL REFERENCES columns(id), title TEXT NOT NULL, details TEXT NOT NULL DEFAULT '', position INTEGER NOT NULL, priority TEXT CHECK (priority IN ('low', 'normal', 'medium', 'high', 'urgent', 'critical'))); ALTER TABLE columns DROP COLUMN color; ALTER TABLE columns DROP COLUMN lane; PRAGMA user_version = 2;");
-      const insert = db.prepare("INSERT INTO cards (id, column_id, title, details, position, priority) VALUES (?, 'ideas', ?, '', ?, ?)");
+    let opened = 0;
+    const reopenAtVersion2 = (priorities: Record<string, string>) => upgrade(2, old => {
+      insertBoard(old, initialBoard.map(column => ({ ...column, cards: [] })));
+      const insert = old.prepare("INSERT INTO cards (id, column_id, title, details, position, priority) VALUES (?, 'ideas', ?, '', ?, ?)");
       Object.entries(priorities).forEach(([id, priority], position) => insert.run(id, id, position, priority));
-      db.close(); db = openDatabase(join(folder, "board.sqlite"), true);
-      return boardRepository(db).read();
-    };
+    }, `v2-${++opened}.sqlite`).read();
     const unchanged = reopenAtVersion2({ a: "low", b: "high" });
     expect(unchanged.revision).toBe(0);
     expect(unchanged.columns[0].cards.map(card => card.priority)).toEqual(["low", "high"]);
@@ -110,30 +118,18 @@ describe("SQLite persistence", () => {
     expect(db.prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'cards' AND sql IS NOT NULL").all()).toEqual([{ name: "cards_column_position" }]);
   });
   it("gives existing lists the color their position showed, without changing the revision (issue #51)", () => {
-    const repo = boardRepository(db);
-    const before = repo.mutate(0, [
-      { type: "create-list", listId: "sixth", name: "Sixth", color: "#6fd6a8", lane: 0 },
-      { type: "delete-list", columnId: "planned" },
-    ]);
-    db.exec("ALTER TABLE columns DROP COLUMN color; ALTER TABLE columns DROP COLUMN lane; PRAGMA user_version = 3;");
-    db.close(); db = openDatabase(join(folder, "board.sqlite"), true);
-    const migrated = boardRepository(db).read();
-    expect(migrated.revision).toBe(before.revision);
+    const lists = [...initialBoard.filter(column => column.id !== "planned"), { id: "sixth", name: "Sixth", cards: [] }];
+    const migrated = upgrade(3, old => insertBoard(old, lists, 1)).read();
+    expect(migrated.revision).toBe(1);
     expect(migrated.columns.map(column => [column.id, column.color])).toEqual([
       ["ideas", "#b0b9c8"], ["progress", "#79bdf0"], ["review", "#8f98f6"], ["done", "#c08cf0"], ["sixth", "#5ccfe6"],
     ]);
     expect(() => db.prepare("UPDATE columns SET color = 'red' WHERE id = 'ideas'").run()).toThrow("CHECK");
   });
   it("places existing lists in the lanes a three-lane screen showed, without changing the revision (issue #53)", () => {
-    const repo = boardRepository(db);
-    const before = repo.mutate(0, [
-      { type: "create-list", listId: "sixth", name: "Sixth", color: "#6fd6a8", lane: 2 },
-      { type: "delete-list", columnId: "planned" },
-    ]);
-    db.exec("ALTER TABLE columns DROP COLUMN lane; PRAGMA user_version = 4;");
-    db.close(); db = openDatabase(join(folder, "board.sqlite"), true);
-    const migrated = boardRepository(db).read();
-    expect(migrated.revision).toBe(before.revision);
+    const lists = [...initialBoard.filter(column => column.id !== "planned"), { id: "sixth", name: "Sixth", cards: [] }];
+    const migrated = upgrade(4, old => insertBoard(old, lists, 1)).read();
+    expect(migrated.revision).toBe(1);
     expect(migrated.columns.map(column => [column.id, column.lane])).toEqual([["ideas", 0], ["progress", 1], ["review", 2], ["done", 0], ["sixth", 1]]);
     expect(() => db.prepare("UPDATE columns SET lane = -1 WHERE id = 'ideas'").run()).toThrow("CHECK");
   });
