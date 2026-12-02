@@ -1,5 +1,6 @@
 import type Database from "better-sqlite3";
 import { applyWorkspaceCommands, parseCommands, type BoardSnapshot, type Workspace } from "../../board-commands";
+import type { AssistantWorkspace, OutlineBoard, OutlineColumn } from "../../assistant-commands";
 import type { Card, CardPriority, Column } from "../../board-state";
 
 type CardRow = Omit<Card, "priority" | "boardId"> & { column_id: string; priority: CardPriority | null; board_id: string | null };
@@ -91,8 +92,39 @@ export function boardRepository(db: Database.Database) {
     const removeColumn = db.prepare("DELETE FROM columns WHERE id = ?");
     for (const id of previousColumns) if (!kept.has(id)) removeColumn.run(id);
   }
+  /**
+   * Every board's lists and card titles for the assistant (issue #78), in three small queries: no details,
+   * priorities or colors, so asking the assistant does not load the whole workspace (see #80).
+   */
+  function outline(id?: string): AssistantWorkspace {
+    const current = boardId(id);
+    const boards = db.prepare("SELECT id, card_id AS cardId FROM boards ORDER BY rowid").all() as { id: string; cardId: string | null }[];
+    const columns = db.prepare("SELECT id, board_id AS boardId, name, lane FROM columns ORDER BY position, id").all() as (Omit<OutlineColumn, "cards"> & { boardId: string })[];
+    const cards = db.prepare(`SELECT cards.id, cards.column_id AS columnId, cards.title, boards.id AS boardId FROM cards
+      LEFT JOIN boards ON boards.card_id = cards.id ORDER BY cards.position, cards.id`).all() as { id: string; columnId: string; title: string; boardId: string | null }[];
+    const cardsOf = new Map<string, OutlineColumn["cards"]>();
+    const homeOfCard = new Map<string, { boardId: string; title: string }>();
+    const boardOfColumn = new Map(columns.map(column => [column.id, column.boardId]));
+    for (const card of cards) {
+      cardsOf.set(card.columnId, [...cardsOf.get(card.columnId) ?? [], card.boardId ? { id: card.id, title: card.title, boardId: card.boardId } : { id: card.id, title: card.title }]);
+      homeOfCard.set(card.id, { boardId: boardOfColumn.get(card.columnId)!, title: card.title });
+    }
+    const owner = new Map(boards.map(board => [board.id, board.cardId]));
+    const pathOf = (board: string): string[] => {
+      const cardId = owner.get(board);
+      if (!cardId) return [topLevelTitle];
+      const home = homeOfCard.get(cardId)!;
+      return [...pathOf(home.boardId), home.title];
+    };
+    return { current, boards: boards.map((board): OutlineBoard => ({
+      id: board.id, path: pathOf(board.id), ...(board.cardId && { cardId: board.cardId }),
+      columns: columns.filter(column => column.boardId === board.id).map(({ id, name, lane }) => ({ id, name, lane, cards: cardsOf.get(id) ?? [] })),
+    })) };
+  }
   return {
     read: db.transaction(read),
+    /** The board in view and the outline of every board, read together for the assistant (issue #78). */
+    assistantView: db.transaction((id?: string) => ({ snapshot: read(id), workspace: outline(id) })),
     mutate(expectedRevision: number, value: unknown, id?: string): BoardSnapshot {
       const actions = parseCommands(value);
       return db.transaction(() => {

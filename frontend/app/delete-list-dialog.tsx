@@ -2,7 +2,8 @@
 
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { SquareKanban, X } from "lucide-react";
-import type { Card, Column } from "./board-state";
+import type { Card } from "./board-state";
+import type { DeletedList } from "./assistant-commands";
 
 function DeleteConfirmationDialog({ title, children, confirmLabel, onClose, onDelete }: { title: string; children: ReactNode; confirmLabel: string; onClose: () => void; onDelete: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -46,12 +47,13 @@ function BoardsWarning({ children }: { children: ReactNode }) {
   return <p className="boards-warning"><SquareKanban size={16} strokeWidth={2.2} aria-hidden="true" /><span>{children}</span></p>;
 }
 
-export function DeleteListDialog({ columns, batch = false, onClose, onDelete }: { columns: Column[]; batch?: boolean; onClose: () => void; onDelete: () => void }) {
+/** `board` names the board of a list the assistant deletes elsewhere (issue #78). */
+export function DeleteListDialog({ columns, batch = false, onClose, onDelete }: { columns: Pick<DeletedList, "id" | "name" | "board" | "cards">[]; batch?: boolean; onClose: () => void; onDelete: () => void }) {
   return <DeleteConfirmationDialog title={columns.length === 1 ? "Delete this list?" : "Delete these lists?"} confirmLabel={columns.length === 1 ? "Delete list" : "Delete lists"} onClose={onClose} onDelete={onDelete}>
     {columns.map(column => {
       const withBoards = column.cards.filter(card => card.boardId).map(card => card.title);
       return <div key={column.id}>
-        <p>{column.cards.length ? <>Deleting <strong>{column.name}</strong> also deletes its {column.cards.length} {column.cards.length === 1 ? "card" : "cards"}.</> : <>Delete the empty list <strong>{column.name}</strong>?</>}</p>
+        <p>{column.cards.length ? <>Deleting <strong>{column.name}</strong>{column.board && <> on <strong>{column.board}</strong></>} also deletes its {column.cards.length} {column.cards.length === 1 ? "card" : "cards"}.</> : <>Delete the empty list <strong>{column.name}</strong>{column.board && <> on <strong>{column.board}</strong></>}?</>}</p>
         {withBoards.length > 0 && <BoardsWarning>
           {boardsLead(withBoards.length, column.cards.length)}, deleted with everything inside: {names(withBoards)}.
         </BoardsWarning>}

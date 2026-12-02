@@ -1,5 +1,6 @@
 import { type Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
+import { workspaceOf } from "../app/assistant-commands";
 import { assistantLauncher, assistantPanel, dismissAssistant, revealAssistant } from "./assistant-controls";
 
 const operation = (fields: Record<string, unknown>) => ({
@@ -28,7 +29,7 @@ test("Enter sends once, Shift+Enter adds a newline, and composition does not sen
     const body = route.request().postDataJSON();
     requests.push(body.messages.at(-1).content);
     await pending;
-    await route.fulfill({ json: { message: "Done", revision: body.revision, operations: [operation({ list: "Planned", title: "Keyboard request" })] } });
+    await route.fulfill({ json: { workspace: workspaceOf(boardState.columns), message: "Done", revision: body.revision, operations: [operation({ list: "Planned", title: "Keyboard request" })] } });
   });
   await openChat(page);
   const input = page.getByLabel("What would you like to change?");
@@ -84,7 +85,7 @@ test("assistant creates, edits and moves cards using the current board, then rel
       else expect(card.id).toBe(cardId);
       expect(body.messages).toHaveLength(turn * 2 + 1);
     }
-    await route.fulfill({ json: { message: "Done", revision: body.revision, operations: [responses[turn++]] } });
+    await route.fulfill({ json: { workspace: workspaceOf(boardState.columns), message: "Done", revision: body.revision, operations: [responses[turn++]] } });
   });
   await openChat(page);
   await expect(page.getByRole("button", { name: "Send", exact: true })).toBeDisabled();
@@ -109,7 +110,7 @@ test("assistant creates, edits and moves cards using the current board, then rel
   expect(errors).toEqual([]);
 });
 
-test("assistant preserves cards on clarification, invalid targets and service failure", async ({ page }) => {
+test("assistant preserves cards on clarification, invalid targets and service failure", async ({ page, boardState }) => {
   let turn = 0;
   await page.route("**/api/assistant", async route => {
     const responses = [
@@ -117,7 +118,7 @@ test("assistant preserves cards on clarification, invalid targets and service fa
       { message: "Done", operations: [operation({ list: "Missing list", title: "Do not create" })] },
       { error: "The assistant is not configured yet. Set OPENAI_API_KEY on the server to enable it." },
     ];
-    await route.fulfill({ status: turn === 2 ? 503 : 200, json: { ...responses[turn++], revision: route.request().postDataJSON().revision } });
+    await route.fulfill({ status: turn === 2 ? 503 : 200, json: { workspace: workspaceOf(boardState.columns), ...responses[turn++], revision: route.request().postDataJSON().revision } });
   });
   await openChat(page);
   await send(page, "Move that card");
@@ -132,12 +133,12 @@ test("assistant preserves cards on clarification, invalid targets and service fa
   await expect(page.getByRole("heading", { name: "Do not create" })).toHaveCount(0);
 });
 
-test("assistant rejects a stale reply and keeps the board's manual changes", async ({ page }) => {
+test("assistant rejects a stale reply and keeps the board's manual changes", async ({ page, boardState }) => {
   let release!: () => void;
   const wait = new Promise<void>(resolve => { release = resolve; });
   await page.route("**/api/assistant", async route => {
     await wait;
-    await route.fulfill({ json: { message: "Done", revision: route.request().postDataJSON().revision, operations: [operation({ list: "Ideas", title: "Stale task" })] } });
+    await route.fulfill({ json: { workspace: workspaceOf(boardState.columns), message: "Done", revision: route.request().postDataJSON().revision, operations: [operation({ list: "Ideas", title: "Stale task" })] } });
   });
   await openChat(page);
   await send(page, "Create Stale task in Ideas");
@@ -159,8 +160,8 @@ test("assistant explains a server connection failure and can retry without chang
   await page.route("**/api/assistant", route => {
     const revision = route.request().postDataJSON().revision;
     return turn++ === 0
-      ? route.fulfill({ status: 502, json: { error: "The assistant server could not reach the AI provider. Check the server's internet access and try again. No changes were made." } })
-      : route.fulfill({ json: { message: "Done", revision, operations: [operation({ list: "Planned", title: "Connection recovered" })] } });
+      ? route.fulfill({ status: 502, json: { workspace: workspaceOf(boardState.columns), error: "The assistant server could not reach the AI provider. Check the server's internet access and try again. No changes were made." } })
+      : route.fulfill({ json: { workspace: workspaceOf(boardState.columns), message: "Done", revision, operations: [operation({ list: "Planned", title: "Connection recovered" })] } });
   });
   await openChat(page);
   await send(page, "Create Connection recovered in Planned");
@@ -179,13 +180,13 @@ test("assistant explains a server connection failure and can retry without chang
   expect(boardState.revision).toBe(1);
 });
 
-test("a follow-up after a very long clarification is still accepted (issue #16)", async ({ page }) => {
+test("a follow-up after a very long clarification is still accepted (issue #16)", async ({ page, boardState }) => {
   const sent: { role: string; content: string }[][] = [];
   await page.route("**/api/assistant", async route => {
     const body = route.request().postDataJSON();
     sent.push(body.messages);
     const message = sent.length === 1 ? "Which card do you mean? ".repeat(400) : "Got it.";
-    await route.fulfill({ json: { message, operations: [], revision: body.revision } });
+    await route.fulfill({ json: { workspace: workspaceOf(boardState.columns), message, operations: [], revision: body.revision } });
   });
   await openChat(page);
   await send(page, "Move that card");
@@ -224,9 +225,9 @@ test("desktop assistant stays visible, is keyboard accessible, and fits the view
   await expect(panel).toBeVisible();
 });
 
-test("desktop assistant collapses to a top-bar launcher and reopens with its conversation and draft", async ({ page }) => {
+test("desktop assistant collapses to a top-bar launcher and reopens with its conversation and draft", async ({ page, boardState }) => {
   test.skip(page.viewportSize()!.width <= 700);
-  await page.route("**/api/assistant", route => route.fulfill({ json: {
+  await page.route("**/api/assistant", route => route.fulfill({ json: { workspace: workspaceOf(boardState.columns),
     message: "Which card do you mean?", operations: [], revision: route.request().postDataJSON().revision,
   } }));
   await openChat(page);
@@ -282,12 +283,12 @@ test("desktop collapse and expand morph the layout in one view transition, skipp
   expect(await transitions()).toBe(2);
 });
 
-test("mobile drawer opens over the board and keeps the conversation and draft after closing", async ({ page }) => {
+test("mobile drawer opens over the board and keeps the conversation and draft after closing", async ({ page, boardState }) => {
   await page.setViewportSize({ width: 390, height: 664 });
   const errors: string[] = [];
   page.on("pageerror", error => errors.push(error.message));
   page.on("console", message => { if (message.type() === "error") errors.push(message.text()); });
-  await page.route("**/api/assistant", route => route.fulfill({ json: {
+  await page.route("**/api/assistant", route => route.fulfill({ json: { workspace: workspaceOf(boardState.columns),
     message: "Which card do you mean?", operations: [], revision: route.request().postDataJSON().revision,
   } }));
   await page.goto("/");

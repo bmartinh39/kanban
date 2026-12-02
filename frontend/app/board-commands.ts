@@ -29,7 +29,8 @@ export function parseCommands(value: unknown): BoardCommand[] {
 
 function validCommand(action: Record<string, unknown>) {
   switch (action.type) {
-    case "create-list": return id(action.listId) && text(action.name) && isListColor(action.color) && count(action.lane, laneLimit);
+    case "create-list": return id(action.listId) && text(action.name) && isListColor(action.color) && count(action.lane, laneLimit) &&
+      (action.boardId === undefined || id(action.boardId));
     case "delete-list": return id(action.columnId);
     case "move-list": return id(action.columnId) && count(action.lane, laneLimit) && count(action.index);
     case "rename": return id(action.columnId) && text(action.name);
@@ -88,9 +89,10 @@ export function applyWorkspaceCommands(workspace: Workspace, boardId: string, ac
     if (action.type === "add" && usedIds.has(action.card.id)) throw new InvalidCommand("This card ID is already in use.");
     if (action.type === "create-list" && usedIds.has(action.listId)) throw new InvalidCommand("This list ID is already in use.");
     // Unknown targets fall back to `boardId`, where applyCommands reports them.
-    const home = (action.type === "create-list" ? boardId
+    const home = (action.type === "create-list" ? action.boardId ?? boardId
       : "cardId" in action ? boardOfCard(current, action.cardId) : boardOfColumn(current, action.columnId)) ?? boardId;
-    const board = current.get(home)!;
+    const board = current.get(home);
+    if (!board) throw new InvalidCommand("The target board no longer exists.");
     if (action.type === "move" && !board.columns.some(column => column.id === action.columnId)) return moveAcrossBoards(current, home, action);
     const next = new Map(current).set(home, { ...board, columns: applyCommands(board.columns, [action]) });
     if (action.type === "create-board") {

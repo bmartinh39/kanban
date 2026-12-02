@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { POST } from "../app/api/assistant/route";
-import { boundedHistory } from "../app/assistant-commands";
+import { boundedHistory, parsePlan, workspaceOf } from "../app/assistant-commands";
 import { initialBoard } from "../app/board-state";
 import * as providers from "../app/server/assistant/providers";
 
@@ -8,10 +8,13 @@ const command = { type: "create", list: "Ideas", sourceList: null, card: null, t
 let databaseBoard = initialBoard;
 let databaseRevision = 0;
 const readBoards: (string | undefined)[] = [];
-vi.mock("../app/server/db", () => ({ getBoardRepository: () => ({ read: (id?: string) => {
-  readBoards.push(id);
-  return { columns: databaseBoard, revision: databaseRevision };
-} }) }));
+vi.mock("../app/server/db", () => ({ getBoardRepository: () => ({
+  read: () => ({ columns: databaseBoard, revision: databaseRevision }),
+  assistantView: (id?: string) => {
+    readBoards.push(id);
+    return { snapshot: { columns: databaseBoard, revision: databaseRevision }, workspace: workspaceOf(databaseBoard) };
+  },
+}) }));
 const payload = { revision: 0, messages: [{ role: "user", content: "Create Launch in Ideas" }] };
 const request = (body: unknown = payload) => new Request("http://localhost:3000/api/assistant", {
   method: "POST", headers: { origin: "http://localhost:3000" }, body: JSON.stringify(body),
@@ -28,7 +31,7 @@ describe("assistant route", () => {
     const plan = { message: "Proposed", operations: [{ ...command, type, list: type === "create-list" ? null : "Ideas", title: type === "delete-list" ? null : "Backlog" }] };
     const generatePlan = vi.fn().mockResolvedValue(plan);
     vi.spyOn(providers, "createAssistantProvider").mockReturnValueOnce({ generatePlan });
-    expect(await (await POST(request())).json()).toEqual({ ...plan, revision: 0 });
+    expect(await (await POST(request())).json()).toEqual({ ...parsePlan(plan), revision: 0, workspace: workspaceOf(initialBoard) });
     expect(databaseBoard).toEqual(initialBoard);
     expect(databaseRevision).toBe(0);
     expect(generatePlan.mock.calls[0][0].instructions).toContain("ALWAYS asks the user to confirm");
@@ -69,7 +72,7 @@ describe("assistant route", () => {
     vi.spyOn(providers, "createAssistantProvider").mockReturnValueOnce({ generatePlan });
     const response = await POST(request());
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ message: "Done", operations: [command], revision: 0 });
+    expect(await response.json()).toEqual({ ...parsePlan({ message: "Done", operations: [command] }), revision: 0, workspace: workspaceOf(initialBoard) });
     expect(generatePlan).toHaveBeenCalledWith(expect.objectContaining({ board: initialBoard, messages: payload.messages }));
   });
   it("switches to OpenRouter using only environment settings", async () => {
@@ -79,7 +82,7 @@ describe("assistant route", () => {
     const fetcher = vi.fn().mockResolvedValue(provider({ message: "Okay", operations: [command] }));
     vi.stubGlobal("fetch", fetcher);
     const response = await POST(request());
-    expect(await response.json()).toEqual({ message: "Okay", operations: [command], revision: 0 });
+    expect(await response.json()).toEqual({ ...parsePlan({ message: "Okay", operations: [command] }), revision: 0, workspace: workspaceOf(initialBoard) });
     expect(fetcher.mock.calls[0][0]).toBe("https://openrouter.ai/api/v1/responses");
     expect(fetcher.mock.calls[0][1].headers.Authorization).toBe("Bearer router-secret");
   });
@@ -98,14 +101,14 @@ describe("assistant route", () => {
     vi.stubGlobal("fetch", fetcher);
     const response = await POST(request());
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ message: "Okay", operations: [command], revision: 0 });
+    expect(await response.json()).toEqual({ ...parsePlan({ message: "Okay", operations: [command] }), revision: 0, workspace: workspaceOf(initialBoard) });
     const [url, options] = fetcher.mock.calls[0];
     expect(url).toBe("https://api.openai.com/v1/responses");
     expect(options.headers.Authorization).toBe("Bearer test-secret");
     const sent = JSON.parse(options.body);
     expect(sent).toMatchObject({ model: "configured-model", store: false, text: { format: { strict: true } } });
     // List colors are display-only and never sent to the model (issue #51).
-    expect(sent.input[0].content).toContain(JSON.stringify(initialBoard.map(({ id, name, cards }) => ({ id, name, cards }))));
+    expect(sent.input[1].content).toContain(JSON.stringify(initialBoard.map(({ id, name, cards }) => ({ id, name, cards }))));
     expect(sent.input.at(-1)).toEqual(payload.messages[0]);
   });
   it("explains missing configuration without calling the provider", async () => {

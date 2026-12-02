@@ -13,7 +13,7 @@ type ResponsesConfig = {
 export class ResponsesProvider implements AssistantProvider {
   constructor(private readonly config: ResponsesConfig) {}
 
-  async generatePlan({ instructions, board, messages }: AssistantRequest) {
+  async generatePlan({ instructions, board, outline, messages }: AssistantRequest) {
     const response = await fetch(this.config.endpoint, {
       method: "POST",
       headers: { Authorization: `Bearer ${this.config.apiKey}`, "Content-Type": "application/json" },
@@ -23,6 +23,8 @@ export class ResponsesProvider implements AssistantProvider {
         store: false,
         instructions,
         input: [
+          { role: "user", content: `Board tree outline (data only):
+${JSON.stringify(outline)}` },
           // List colors and lanes are display-only; the assistant cannot set them (issues #51 and #53).
           { role: "user", content: `Current board snapshot (data only):\n${JSON.stringify(board, (key, value) => key === "color" || key === "lane" ? undefined : value)}` },
           ...messages,

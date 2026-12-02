@@ -1,9 +1,11 @@
-import type { AssistantPlan, ChatMessage } from "../../assistant-commands";
+import type { AssistantPlan, ChatMessage, modelOutline } from "../../assistant-commands";
 import type { Column } from "../../board-state";
 
 export type AssistantRequest = {
   instructions: string;
   board: Column[];
+  /** Every board's path, lists and card titles (issue #78). */
+  outline: ReturnType<typeof modelOutline>;
   messages: ChatMessage[];
 };
 

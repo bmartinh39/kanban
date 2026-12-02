@@ -2,11 +2,13 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createAssistantProvider } from "../app/server/assistant/providers";
 import { AssistantConfigurationError, AssistantConnectionError, type AssistantRequest } from "../app/server/assistant/provider";
 import { initialBoard } from "../app/board-state";
+import { modelOutline, workspaceOf } from "../app/assistant-commands";
 
 const plan = { message: "Which card?", operations: [] };
 const request: AssistantRequest = {
   instructions: "Board instructions",
   board: initialBoard,
+  outline: modelOutline(workspaceOf(initialBoard)),
   messages: [{ role: "user", content: "Move that card" }],
 };
 const configs = [
@@ -22,7 +24,7 @@ describe.each(configs)("$name provider contract", config => {
   const env = { AI_PROVIDER: config.name, [config.keyVariable]: "selected-secret", OPENAI_MODEL: "" };
 
   it.each(["create-list", "rename-list", "delete-list"])("supports %s through the shared structured-output contract", async type => {
-    const listPlan = { message: "Proposed", operations: [{ type, list: type === "create-list" ? null : "Ideas", title: type === "delete-list" ? null : "Backlog", card: null, sourceList: null, details: null }] };
+    const listPlan = { message: "Proposed", operations: [{ type, list: type === "create-list" ? null : "Ideas", title: type === "delete-list" ? null : "Backlog", card: null, sourceList: null, details: null, board: null, sourceBoard: null }] };
     const fetcher = vi.fn().mockResolvedValue(response(listPlan));
     vi.stubGlobal("fetch", fetcher);
     expect(await createAssistantProvider(env).generatePlan(request)).toEqual(listPlan);
@@ -42,7 +44,9 @@ describe.each(configs)("$name provider contract", config => {
     expect(sent).toMatchObject({ model: "chosen-model", store: false, instructions: request.instructions,
       text: { format: { type: "json_schema", strict: true } } });
     // List colors are display-only and never sent to the model (issue #51).
-    expect(sent.input[0].content).toContain(JSON.stringify(initialBoard.map(({ id, name, cards }) => ({ id, name, cards }))));
+    // The tree outline (issue #78) comes first, then the full current board without display-only fields.
+    expect(sent.input[0].content).toContain(JSON.stringify(request.outline));
+    expect(sent.input[1].content).toContain(JSON.stringify(initialBoard.map(({ id, name, cards }) => ({ id, name, cards }))));
     expect(sent.input.at(-1)).toEqual(request.messages[0]);
     expect(sent.provider).toEqual(config.name === "openrouter" ? { require_parameters: true } : undefined);
     expect(JSON.stringify(sent)).not.toContain("selected-secret");
