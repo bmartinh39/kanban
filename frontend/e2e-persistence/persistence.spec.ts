@@ -2,6 +2,10 @@ import { assistantPanel, revealAssistant } from "../e2e/assistant-controls";
 import { expectKeyboardDropTarget } from "../e2e/fixtures";
 import { expect, test, type Page } from "@playwright/test";
 import type { BoardSnapshot } from "../app/board-commands";
+import { workspaceOf } from "../app/assistant-commands";
+
+// Like the real server, a controlled assistant reply carries the saved board's outline (issue #78).
+const outline = async (page: Page) => workspaceOf(((await (await page.request.get("/api/board")).json()) as BoardSnapshot).columns);
 
 async function open(page: Page) {
   await page.goto("/");
@@ -176,8 +180,8 @@ test("two tabs reject a stale save and reload canonical state", async ({ page, c
 test("controlled assistant proposals commit to the real database and stale proposals fail", async ({ page, context }, info) => {
   const title = `Assistant ${info.project.name}`;
   await open(page);
-  await page.route("**/api/assistant", route => route.fulfill({ json: {
-    revision: route.request().postDataJSON().revision,
+  await page.route("**/api/assistant", async route => route.fulfill({ json: {
+    workspace: await outline(page), revision: route.request().postDataJSON().revision,
     message: "Done", operations: [{ type: "create", list: "Ideas", sourceList: null, card: null, title, details: "Saved by assistant" }],
   } }));
   await revealAssistant(page);
@@ -192,8 +196,8 @@ test("controlled assistant proposals commit to the real database and stale propo
   await page.getByRole("dialog").getByRole("button", { name: "Delete card", exact: true }).click();
   await expect(page.getByRole("heading", { name: title })).toHaveCount(0);
   // The controlled plan's revision matches this stale tab, but the real write API rejects it.
-  await other.route("**/api/assistant", route => route.fulfill({ json: {
-    revision: route.request().postDataJSON().revision, message: "Done",
+  await other.route("**/api/assistant", async route => route.fulfill({ json: {
+    workspace: await outline(other), revision: route.request().postDataJSON().revision, message: "Done",
     operations: [{ type: "create", list: "Ideas", sourceList: null, card: null, title: "Must not save", details: null }],
   } }));
   await revealAssistant(other);
