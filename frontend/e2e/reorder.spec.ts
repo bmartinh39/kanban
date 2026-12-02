@@ -120,6 +120,7 @@ test("ignores keyboard boundary moves and cancels a sorting preview with focus r
     await handle.press("Space");
     await expect(handle).toHaveClass(/is-dragging/);
     await expect(ideas).toHaveClass(/is-over/);
+    await expectKeyboardDropTarget(page);
     await page.keyboard.press(direction);
     await page.keyboard.press("Space");
     await expect(page.locator(".drag-preview")).toHaveCount(0);
