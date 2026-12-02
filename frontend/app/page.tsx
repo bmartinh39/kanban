@@ -110,27 +110,35 @@ export default function Home() {
       const morph = (cardId?: string) => Array.from(document.querySelectorAll<HTMLElement>("[data-testid]"))
         .find(element => cardId && element.dataset.testid === `card-${cardId}`);
       const root = document.documentElement;
+      const frame = document.querySelector<HTMLElement>(".app-shell main")!;
+      // The growing panel (data-board-morph) runs between the card and the board frame. The board frame that is
+      // not the panel (data-board-fade) fades out when opening and fades in when going back.
+      const mark = (panel?: Element, fading?: Element) => {
+        document.querySelectorAll("[data-board-morph], [data-board-fade]").forEach(element => {
+          element.removeAttribute("data-board-morph");
+          element.removeAttribute("data-board-fade");
+        });
+        panel?.setAttribute("data-board-morph", "");
+        fading?.setAttribute("data-board-fade", "");
+      };
       const update = () => {
         flushSync(() => { setDropPreview(null); storage.show(boardId, next); });
-        // The growing box moves from the card to the board frame, or back into the card.
-        document.querySelector("[data-board-morph]")?.removeAttribute("data-board-morph");
-        const target = opening ? document.querySelector(".app-shell main") : morph(intoCard);
-        if (root.dataset.boardTransition === "morph") target?.setAttribute("data-board-morph", "");
+        if (root.dataset.boardTransition === "morph") mark(opening ? frame : morph(intoCard), opening ? undefined : frame);
         window.scrollTo(0, 0);
         boardTitle.current?.focus({ preventScroll: true });
       };
       if (!next || !document.startViewTransition) return update();
       const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-      const source = opening ? morph(next.path!.at(-1)!.cardId) : intoCard ? document.querySelector<HTMLElement>(".app-shell main") : undefined;
+      const source = opening ? morph(next.path!.at(-1)!.cardId) : intoCard ? frame : undefined;
       root.dataset.boardTransition = reduced || !source ? "fade" : "morph";
-      if (!reduced) source?.setAttribute("data-board-morph", "");
+      if (!reduced && source) mark(source, opening ? frame : undefined);
       const transition = document.startViewTransition(update);
       const ticket = ++transitions.current;
       // Clean up after the animation unless a newer transition (say, a quick Back) already replaced it.
       void transition.finished.catch(() => {}).then(() => {
         if (ticket !== transitions.current) return;
         delete root.dataset.boardTransition;
-        document.querySelector("[data-board-morph]")?.removeAttribute("data-board-morph");
+        mark();
       });
       await transition.updateCallbackDone.catch(() => {});
     } finally { navigating.current = false; }

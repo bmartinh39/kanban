@@ -363,17 +363,38 @@ dialog .list-name-field input { margin-bottom: 0; padding-left: 32px; }
   .assistant-form > div { margin-top: 8px; }
   .assistant-error { margin: 0 16px 8px; }
 }
-/* Opening a board (issue #77): the card grows into the board frame while the new board fades in; going back
-   shrinks the board into its card. Every other element swaps at once, so nothing else flies around. */
+/* Opening a board (issue #77): a plain board-colored panel grows from the card to the board frame. Nothing is
+   scaled: the card and the board keep their real size, clipped by the panel; the card's text fades out early and
+   the board fades in as the panel settles. Only the board behind it fades; the header and assistant stay still.
+   Going back runs the same in reverse. */
 :root[data-board-transition] .app-shell * { view-transition-name: none !important; }
 :root[data-board-transition] .app-shell [data-board-morph] { view-transition-name: board-morph !important; }
-::view-transition-group(board-morph) { animation-duration: 250ms; animation-timing-function: cubic-bezier(.2, .7, .2, 1); }
-::view-transition-old(board-morph) { display: block; width: 100%; height: 100%; object-fit: fill; animation: board-morph-out 250ms ease-out both; }
-::view-transition-new(board-morph) { width: 100%; height: 100%; object-fit: fill; animation: board-morph-in 250ms ease-out both; }
-:root[data-board-transition="fade"]::view-transition-old(root) { display: block; animation: board-morph-out 120ms ease-out both; }
-:root[data-board-transition="fade"]::view-transition-new(root) { animation: board-morph-in 120ms ease-out both; }
-@keyframes board-morph-out { to { opacity: 0; } }
-@keyframes board-morph-in { 0%, 40% { opacity: 0; } to { opacity: 1; } }
+::view-transition-group(board-morph) {
+  animation-duration: 260ms; animation-timing-function: cubic-bezier(.2, .7, .2, 1);
+  overflow: clip; border-radius: 12px; background: var(--board); box-shadow: inset 0 0 0 1px var(--line), 0 15px 35px #0006;
+}
+::view-transition-image-pair(board-morph) { isolation: auto; }
+::view-transition-old(board-morph), ::view-transition-new(board-morph) {
+  display: block; inset: 0 auto auto 0; width: auto; height: auto; object-fit: none; object-position: top left; mix-blend-mode: normal;
+}
+::view-transition-old(board-morph) { animation: board-content-out 260ms ease-out both; }
+::view-transition-new(board-morph) { animation: board-content-in 260ms ease-out both; }
+:root[data-board-transition] .app-shell [data-board-fade] { view-transition-name: board-fade !important; }
+/* The assistant panel sits inside the board frame but must stay perfectly still, with its conversation. */
+:root[data-board-transition] .app-shell .assistant-panel { view-transition-name: board-assistant !important; }
+::view-transition-group(board-assistant) { animation: none; z-index: 2; }
+::view-transition-old(board-assistant) { display: none; }
+::view-transition-new(board-assistant) { animation: none; }
+::view-transition-group(board-morph) { z-index: 1; }
+::view-transition-group(board-fade) { animation-duration: 260ms; }
+::view-transition-old(board-fade) { display: block; animation: board-fade-out 220ms ease-out both; }
+::view-transition-new(board-fade) { animation: board-fade-in 200ms 40ms ease-out both; }
+:root[data-board-transition="fade"]::view-transition-old(root) { display: block; animation: board-fade-out 120ms ease-out both; }
+:root[data-board-transition="fade"]::view-transition-new(root) { animation: board-fade-in 120ms ease-out both; }
+@keyframes board-content-out { 30%, to { opacity: 0; } }
+@keyframes board-content-in { 0%, 30% { opacity: 0; } to { opacity: 1; } }
+@keyframes board-fade-out { to { opacity: 0; } }
+@keyframes board-fade-in { from { opacity: 0; } }
 @keyframes panel-out { to { transform: translateX(calc(100% + 48px)); } }
 @keyframes panel-in { from { transform: translateX(calc(100% + 48px)); } }
 @media (prefers-reduced-motion: reduce) {
