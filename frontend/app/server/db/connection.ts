@@ -29,6 +29,22 @@ const migrations = [
   `ALTER TABLE columns ADD COLUMN lane INTEGER NOT NULL DEFAULT 0 CHECK (lane >= 0);
    UPDATE columns SET lane = (SELECT count(*) FROM columns AS earlier
      WHERE earlier.position < columns.position OR (earlier.position = columns.position AND earlier.id < columns.id)) % 3;`,
+  // Issue #76: nested boards. Every list belongs to a board, and a card owns at most one board, whose title is the
+  // card's title. A board without an owning card is top-level; the existing lists move to top-level board "main".
+  // Deleting a card or list deletes its boards, recursively. IF NOT EXISTS lets older migration tests replay.
+  `CREATE TABLE IF NOT EXISTS boards (id TEXT PRIMARY KEY NOT NULL, card_id TEXT UNIQUE REFERENCES cards(id) ON DELETE CASCADE);
+   INSERT OR IGNORE INTO boards (id) VALUES ('main');
+   CREATE TABLE columns_next (id TEXT PRIMARY KEY NOT NULL, board_id TEXT NOT NULL REFERENCES boards(id) ON DELETE CASCADE, name TEXT NOT NULL CHECK (length(trim(name)) > 0), position INTEGER NOT NULL CHECK (position >= 0),
+     color TEXT NOT NULL CHECK (color GLOB '#[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]'), lane INTEGER NOT NULL CHECK (lane >= 0));
+   INSERT INTO columns_next (id, board_id, name, position, color, lane) SELECT id, 'main', name, position, color, lane FROM columns;
+   CREATE TABLE cards_next (id TEXT PRIMARY KEY NOT NULL, column_id TEXT NOT NULL REFERENCES columns_next(id) ON DELETE CASCADE, title TEXT NOT NULL CHECK (length(trim(title)) > 0), details TEXT NOT NULL DEFAULT '', position INTEGER NOT NULL CHECK (position >= 0), priority TEXT CHECK (priority IN ('low', 'medium', 'high', 'urgent')));
+   INSERT INTO cards_next (id, column_id, title, details, position, priority) SELECT id, column_id, title, details, position, priority FROM cards;
+   DROP TABLE cards;
+   DROP TABLE columns;
+   ALTER TABLE columns_next RENAME TO columns;
+   ALTER TABLE cards_next RENAME TO cards;
+   CREATE INDEX columns_board_position ON columns(board_id, position);
+   CREATE INDEX cards_column_position ON cards(column_id, position);`,
 ];
 
 export function openDatabase(path = process.env.DATABASE_PATH || "./data/kanban.sqlite", migrate = false) {
@@ -48,7 +64,7 @@ export function openDatabase(path = process.env.DATABASE_PATH || "./data/kanban.
           db.pragma(`user_version = ${index + 1}`);
         }
         if (!db.prepare("SELECT id FROM board_state WHERE id = 1").get()) {
-          const column = db.prepare("INSERT INTO columns (id, name, color, lane, position) VALUES (?, ?, ?, ?, ?)");
+          const column = db.prepare("INSERT INTO columns (id, board_id, name, color, lane, position) VALUES (?, 'main', ?, ?, ?, ?)");
           const card = db.prepare("INSERT INTO cards (id, column_id, title, details, position) VALUES (?, ?, ?, ?, ?)");
           initialBoard.forEach((item, position) => {
             column.run(item.id, item.name, item.color, item.lane, position);

@@ -1,10 +1,12 @@
 import { InvalidCommand } from "../board-commands";
-import { BoardConflict } from "./db/repository";
+import { BoardConflict, BoardNotFound } from "./db/repository";
 import { requestByteLimit, requestCharacterLimit } from "../limits";
 
 export function json(value: unknown, status = 200) {
   return Response.json(value, { status, headers: { "Cache-Control": "no-store" } });
 }
+
+export const boardParameter = (request?: Request) => (request && new URL(request.url).searchParams.get("board")) ?? undefined;
 
 export async function readBody(request: Request): Promise<Record<string, unknown>> {
   const origin = request.headers.get("origin");
@@ -56,5 +58,6 @@ export function boardError(error: unknown) {
   if (error instanceof HttpError) return json({ error: error.message }, error.status);
   if (error instanceof InvalidCommand) return json({ error: error.message }, 400);
   if (error instanceof BoardConflict) return json({ error: error.message }, 409);
+  if (error instanceof BoardNotFound) return json({ error: error.message }, 404);
   return json({ error: "Board storage is unavailable. Reload to check the latest saved state before trying again." }, 503);
 }
