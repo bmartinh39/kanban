@@ -22,7 +22,11 @@ export type BoardCommand =
   /** The destination list may be on another board; only the server applies those moves (issue #76). */
   | { type: "move"; cardId: string; columnId: string; index?: number }
   /** Gives a card its own empty board (issue #76). Only the server applies it; it does not change the lists. */
-  | { type: "create-board"; cardId: string; boardId: string };
+  | { type: "create-board"; cardId: string; boardId: string }
+  /** Top-level boards (issue #13): created empty, renamed, or deleted with everything inside. Server only. */
+  | { type: "add-board"; boardId: string; title: string }
+  | { type: "rename-board"; boardId: string; title: string }
+  | { type: "delete-board"; boardId: string };
 
 export const initialBoard: Column[] = [
   { id: "ideas", name: "Ideas", color: "#b0b9c8", lane: 0, cards: [
@@ -83,6 +87,9 @@ export function boardReducer(board: Column[], action: BoardCommand): Column[] {
         ? action.priority === null ? { id: card.id, title: card.title, details: card.details, ...(card.boardId && { boardId: card.boardId }) } : { ...card, priority: action.priority }
         : card) }));
     case "create-board":
+    case "add-board":
+    case "rename-board":
+    case "delete-board":
       return board;
     case "rename":
       if (!action.name.trim()) return board;

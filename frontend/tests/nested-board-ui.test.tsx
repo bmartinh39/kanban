@@ -9,8 +9,9 @@ import type { BoardSnapshot } from "../app/board-commands";
 const wedding = "Give the homepage a fresh start";
 let boards: Map<string, Column[]>;
 let revision: number;
-const snapshot = (id: string): BoardSnapshot => id === "main" ? { columns: boards.get(id)!, revision }
-  : { columns: boards.get(id)!, revision, path: [{ boardId: "main", title: "Project board" }, { boardId: id, title: cardTitle(id), cardId: owner(id) }] };
+const top = { boardId: "main", title: "Project board" };
+const snapshot = (id: string): BoardSnapshot => ({ columns: boards.get(id)!, revision, boards: [{ id: "main", title: "Project board" }],
+  path: id === "main" ? [top] : [top, { boardId: id, title: cardTitle(id), cardId: owner(id) }] });
 const owners = new Map<string, string>();
 const owner = (id: string) => owners.get(id)!;
 const cardTitle = (id: string) => boards.get("main")!.flatMap(column => column.cards).find(card => card.id === owner(id))!.title;
@@ -72,7 +73,7 @@ describe("nested boards", () => {
 
     await user.click(within(breadcrumb).getAllByRole("link", { name: "Project board" })[0]);
     await waitFor(() => expect(screen.getAllByRole("article")).toHaveLength(12));
-    expect(window.location.pathname + window.location.search).toBe("/");
+    expect(window.location.search).toBe("?board=main");
     expect(screen.getByRole("heading", { level: 1, name: "Project board" })).toHaveFocus();
   });
 
@@ -114,7 +115,7 @@ describe("nested boards", () => {
     window.history.replaceState(null, "", "/?board=gone");
     render(<Home />);
     expect(await screen.findByRole("alert")).toHaveTextContent("This board no longer exists.");
-    await user.click(screen.getByRole("link", { name: "Go to Project board" }));
+    await user.click(screen.getByRole("link", { name: "Go to your boards" }));
     await waitFor(() => expect(screen.getAllByRole("article")).toHaveLength(12));
   });
 

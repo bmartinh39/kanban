@@ -16,7 +16,7 @@ async function savedBoard(response: Response): Promise<BoardSnapshot> {
 
 /** The board shown in the URL (`?board=<id>`); none means the default top-level board (issue #77). */
 export const boardInUrl = () => new URLSearchParams(window.location.search).get("board") ?? undefined;
-const query = (boardId?: string) => boardId ? `?board=${encodeURIComponent(boardId)}` : "";
+const query = (boardId?: string | null) => boardId ? `?board=${encodeURIComponent(boardId)}` : "";
 
 /** Reads one board, for showing it after a transition starts. Throws `MissingBoard` on 404. */
 export const fetchBoard = async (boardId?: string) => savedBoard(await fetch(`/api/board${query(boardId)}`, { cache: "no-store" }));
@@ -66,7 +66,11 @@ export function useBoard() {
     void load();
   }, [adopt, load]);
 
-  async function save(actions: BoardCommand[], expectedRevision = current.current?.revision) {
+  /**
+   * Saves to the board in view, or to `target`, which then becomes the board in view; `null` is the first
+   * top-level board, for deleting the board in view (issue #13).
+   */
+  async function save(actions: BoardCommand[], expectedRevision = current.current?.revision, target: string | null | undefined = boardId.current) {
     if (pending.current) throw new Error("A board change is still saving. Wait and try again.");
     if (!available || expectedRevision === undefined) throw new Error("Reload the saved board before making changes.");
     if (current.current?.revision !== expectedRevision) throw new Error("The board changed while I was thinking. Send your request again. No changes were made.");
@@ -75,10 +79,11 @@ export function useBoard() {
     setSaving(true);
     setError("");
     try {
-      adopt(await savedBoard(await fetch(`/api/board/actions${query(boardId.current)}`, {
+      adopt(await savedBoard(await fetch(`/api/board/actions${query(target)}`, {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ revision: expectedRevision, actions }),
       })));
+      boardId.current = target ?? undefined;
     } catch (error) {
       // A network failure (TypeError) leaves the outcome unknown; HTTP errors carry the server's reason.
       const message = error instanceof Error && !(error instanceof TypeError) ? error.message : "The save could not be confirmed. Reload to check the saved board.";

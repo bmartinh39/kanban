@@ -46,6 +46,9 @@ export const migrations = [
    ALTER TABLE cards_next RENAME TO cards;
    CREATE INDEX columns_board_position ON columns(board_id, position);
    CREATE INDEX cards_column_position ON cards(column_id, position);`,
+  // Issue #13: several top-level boards, each with its own editable title. Nested boards keep their card's title.
+  `ALTER TABLE boards ADD COLUMN title TEXT CHECK (title IS NULL OR length(trim(title)) > 0);
+   UPDATE boards SET title = 'Project board' WHERE card_id IS NULL;`,
 ];
 
 export function openDatabase(path = process.env.DATABASE_PATH || "./data/kanban.sqlite", migrate = false) {

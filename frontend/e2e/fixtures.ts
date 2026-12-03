@@ -3,7 +3,7 @@ import { initialBoard } from "../app/board-state";
 import { applyCommands, type BoardSnapshot } from "../app/board-commands";
 
 export const test = base.extend<{ boardState: BoardSnapshot }>({
-  boardState: async ({}, provide) => { await provide({ columns: structuredClone(initialBoard), revision: 0 }); },
+  boardState: async ({}, provide) => { await provide({ columns: structuredClone(initialBoard), revision: 0, path: [{ boardId: "main", title: "Project board" }], boards: [{ id: "main", title: "Project board" }] }); },
   page: async ({ page, boardState }, provide) => {
     await page.route("**/api/board", route => route.fulfill({ json: boardState }));
     await page.route("**/api/board/actions", async route => {

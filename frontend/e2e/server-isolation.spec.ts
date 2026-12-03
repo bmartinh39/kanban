@@ -7,7 +7,7 @@ import { initialBoard } from "../app/board-state";
 test("test server starts with its temporary database and cannot call live AI", async ({ request }) => {
   const response = await request.get("/api/board");
   expect(response.ok()).toBe(true);
-  expect(await response.json()).toEqual({ columns: initialBoard, revision: 0 });
+  expect(await response.json()).toEqual({ columns: initialBoard, revision: 0, path: [{ boardId: "main", title: "Project board" }], boards: [{ id: "main", title: "Project board" }] });
   const database = new Database(join(process.env.KANBAN_UI_DATABASE_DIRECTORY!, "board.sqlite"), { readonly: true });
   try {
     expect(database.prepare("SELECT revision FROM board_state").get()).toEqual({ revision: 0 });

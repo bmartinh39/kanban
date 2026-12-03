@@ -1,50 +1,6 @@
-import { expect, test as base, type Page } from "@playwright/test";
-import { initialBoard, type Column } from "../app/board-state";
-import { applyWorkspaceCommands, type BoardSnapshot, type Workspace } from "../app/board-commands";
-import type { AssistantWorkspace } from "../app/assistant-commands";
-import { assistantPanel, revealAssistant } from "./assistant-controls";
-
-// A controlled workspace (issue #77) that applies saves with the server's own rules; no shared database.
-type ControlledWorkspace = { boards: Workspace; revision: number; outline?: (current: string) => AssistantWorkspace };
-const test = base.extend<{ workspace: ControlledWorkspace }>({
-  workspace: async ({}, provide) => { await provide({ boards: new Map([["main", { cardId: null, columns: structuredClone(initialBoard) }]]), revision: 0 }); },
-  page: async ({ page, workspace }, provide) => {
-    const snapshot = (id: string): BoardSnapshot => {
-      const path: NonNullable<BoardSnapshot["path"]> = [];
-      for (let at: string | undefined = id; at;) {
-        const cardId: string | null = workspace.boards.get(at)!.cardId;
-        const parent: [string, { columns: Column[] }] | undefined = cardId ? [...workspace.boards].find(([, board]) => board.columns.some(column => column.cards.some(card => card.id === cardId))) : undefined;
-        const title = parent ? parent[1].columns.flatMap(column => column.cards).find(card => card.id === cardId)!.title : "Project board";
-        path.unshift(cardId ? { boardId: at, title, cardId } : { boardId: at, title });
-        at = parent?.[0];
-      }
-      // Cards carry the board they own, as the server reports them.
-      const owned = new Map([...workspace.boards].filter(([, board]) => board.cardId).map(([boardId, board]) => [board.cardId!, boardId]));
-      const columns = workspace.boards.get(id)!.columns.map(column => ({ ...column, cards: column.cards.map(card =>
-        owned.has(card.id) ? { ...card, boardId: owned.get(card.id) } : card) }));
-      return path.length > 1 ? { columns, revision: workspace.revision, path } : { columns, revision: workspace.revision };
-    };
-    // What the server sends the assistant with each plan (issue #78): every board's lists and card titles.
-    workspace.outline = current => ({ current, boards: [...workspace.boards].map(([id, board]) => {
-      const { columns, path } = snapshot(id);
-      return { id, path: path?.map(item => item.title) ?? ["Project board"], ...(board.cardId && { cardId: board.cardId }),
-        columns: columns.map(({ id, name, lane, cards }) => ({ id, name, lane, cards: cards.map(({ id, title, boardId }) => boardId ? { id, title, boardId } : { id, title }) })) };
-    }) });
-    await page.route(/\/api\/board(\/actions)?(\?.*)?$/, async route => {
-      const url = new URL(route.request().url());
-      const id = url.searchParams.get("board") ?? "main";
-      if (!workspace.boards.has(id)) return route.fulfill({ status: 404, json: { error: "This board no longer exists." } });
-      if (url.pathname === "/api/board/actions") {
-        const body = route.request().postDataJSON();
-        if (body.revision !== workspace.revision) return route.fulfill({ status: 409, json: { error: "The board changed. Reload and retry." } });
-        workspace.boards = applyWorkspaceCommands(workspace.boards, id, body.actions);
-        workspace.revision++;
-      }
-      await route.fulfill({ json: snapshot(id) });
-    });
-    await provide(page);
-  },
-});
+import { expect, type Page } from "@playwright/test";
+import { assistantApi, assistantPanel, revealAssistant } from "./assistant-controls";
+import { test } from "./workspace-fixture";
 
 const card = (page: Page, title: string) => page.getByRole("article", { name: title, exact: true });
 const breadcrumb = (page: Page) => page.getByRole("navigation", { name: "Breadcrumb" });
@@ -72,7 +28,7 @@ test("creates a board from a card, fills it, and moves around by breadcrumb, Bac
     : breadcrumb(page).getByRole("link", { name: "Project board" }).first();
   await expect(back).toBeVisible();
   await back.click();
-  await expect(page).toHaveURL(/\/$/);
+  await expect(page).toHaveURL(/\?board=main$/);
   await expect(page.getByRole("heading", { level: 1, name: "Project board" })).toBeFocused();
   const open = card(page, "A small moment of delight").getByRole("link", { name: "Open board A small moment of delight" });
   await expect(open).toBeVisible();
@@ -119,7 +75,7 @@ test("deleting a card with a board says so, deletes the board, and its link then
 
   await page.goto(boardUrl);
   await expect(page.getByRole("alert").filter({ hasText: "This board no longer exists." })).toBeVisible();
-  await page.getByRole("link", { name: "Go to Project board" }).click();
+  await page.getByRole("link", { name: "Go to your boards" }).click();
   await expect(page.getByRole("article")).toHaveCount(11);
 });
 
@@ -158,7 +114,7 @@ test("the assistant builds a board with a list and a card in one request, then d
       operation({ board: "Rethink the welcome email", list: "Drafts", title: "Subject line" })],
     [operation({ type: "delete-list", board: "Rethink the welcome email", list: "Drafts" })],
   ];
-  await page.route("**/api/assistant", route => route.fulfill({ json: {
+  await page.route(assistantApi, route => route.fulfill({ json: {
     message: "Done", operations: replies.shift(), revision: route.request().postDataJSON().revision, workspace: workspace.outline!("main"),
   } }));
   await page.goto("/");

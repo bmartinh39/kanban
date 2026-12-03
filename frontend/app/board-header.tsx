@@ -6,47 +6,45 @@ import { boardHref, openInPlace } from "./board-links";
 import { fieldCharacterLimit } from "./limits";
 
 type BoardPath = NonNullable<BoardSnapshot["path"]>;
-/** The top-level board is shown at `/`; only one is exposed for now (issue #13). */
-const hrefOf = (path: BoardPath, index: number) => boardHref(index ? path[index].boardId : undefined);
 
 /**
- * The board's title (issue #77). A nested board shows a breadcrumb from the top-level board, or on phones a
- * link back to its parent, and its title (the owning card's title) is edited in place like a list name.
+ * The board's title, edited in place like a list name. A nested board (issue #77) shows a breadcrumb from its
+ * top-level board, or on phones a link back to its parent, and its title is the owning card's title. A top-level
+ * board has its own title (issue #13).
  */
 export function BoardHeader({ path, titleRef, busy, onNavigate, onRename }: {
-  path?: BoardPath;
+  path: BoardPath;
   /** Receives focus after moving to another board. */
   titleRef: RefObject<HTMLHeadingElement | null>;
   busy: boolean;
-  /** `undefined` is the top-level board. */
-  onNavigate: (boardId: string | undefined) => void;
+  onNavigate: (boardId: string) => void;
   /** Resolves to an error message, or null once saved. */
   onRename: (title: string) => Promise<string | null>;
 }) {
-  if (!path) {
-    return <div className="board-label"><LayoutGrid size={19} aria-hidden="true" /><h1 ref={titleRef} tabIndex={-1}>Project board</h1></div>;
-  }
+  const shown = path.at(-1)!;
+  const title = <BoardTitle key={shown.boardId} title={shown.title} titleRef={titleRef} busy={busy} onRename={onRename} />;
+  if (path.length === 1) return <div className="board-label"><LayoutGrid size={19} aria-hidden="true" />{title}</div>;
   const ancestors = path.slice(0, -1);
   const parent = ancestors.length - 1;
-  const go = (index: number) => onNavigate(index ? path[index].boardId : undefined);
+  const go = (index: number) => onNavigate(path[index].boardId);
   return <div className="board-heading">
     <nav aria-label="Breadcrumb" className="breadcrumb">
       <ol>
         {ancestors.map((board, index) => <li key={board.boardId}>
-          <a href={hrefOf(path, index)} onClick={event => openInPlace(event, () => go(index))}>
+          <a href={boardHref(board.boardId)} onClick={event => openInPlace(event, () => go(index))}>
             {!index && <LayoutGrid size={13} strokeWidth={2.2} aria-hidden="true" />}{board.title}
           </a>
           <ChevronRight size={12} strokeWidth={2.4} aria-hidden="true" />
         </li>)}
         <li aria-current="page">{path.at(-1)!.title}</li>
       </ol>
-      <a className="breadcrumb-back" href={hrefOf(path, parent)} onClick={event => openInPlace(event, () => go(parent))}>
+      <a className="breadcrumb-back" href={boardHref(ancestors[parent].boardId)} onClick={event => openInPlace(event, () => go(parent))}>
         <ChevronLeft size={18} strokeWidth={2.4} aria-hidden="true" />{ancestors[parent].title}
       </a>
     </nav>
     <div className="board-label">
       <SquareKanban size={19} aria-hidden="true" />
-      <BoardTitle key={path.at(-1)!.boardId} title={path.at(-1)!.title} titleRef={titleRef} busy={busy} onRename={onRename} />
+      {title}
     </div>
   </div>;
 }

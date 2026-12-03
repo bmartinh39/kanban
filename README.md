@@ -1,6 +1,6 @@
 # Forma Kanban
 
-A Next.js Kanban app starting with one board of five renameable lists, nested boards, list/card creation and deletion, pointer/keyboard sorting, and an AI assistant. Lists wrap into rows with vertical page scrolling. The shared board persists in SQLite; chat resets on reload.
+A Next.js Kanban app starting with one board of five renameable lists, several top-level boards, nested boards, list/card creation and deletion, pointer/keyboard sorting, and an AI assistant. Lists wrap into rows with vertical page scrolling. The shared board persists in SQLite; chat resets on reload.
 
 Requires Node.js 24.11+ and npm.
 
@@ -17,14 +17,15 @@ Open http://localhost:3000. Changes save automatically. Conflicting saves reload
 - Lists: Add list creates one with a name and a color from ten swatches, or the rainbow swatch for a custom color on a wheel. Click a list's name to rename it. The delete icon asks for confirmation before deleting the list and its cards.
 - Moving lists: drag a list by the free space in its header, or long-press the header on touch screens. With the header focused, Space and the arrow keys move it.
 - Nested boards: "+ Board" along the bottom of a card gives it its own empty board and opens it; "Board" with the arrow opens it later. The board's title is the card's title, editable from either. The breadcrumb (a back link on phones) and the browser's Back button return; each board has its own `/?board=<id>` link. Deleting a card or list deletes the boards inside it, after confirmation.
+- Boards: the top bar's Boards menu lists every top-level board, opens one, creates a new empty board, or deletes one with everything inside it after confirmation. A top-level board's title is edited in place. Deleting every board leaves an empty workspace with a New board button; `/` opens the first board.
 
-`npm run dev` and `npm start` run migrations and seed dummy data once. `DATABASE_PATH` defaults to `./data/kanban.sqlite`. An empty saved board is never reseeded. Keep database files out of Git.
+`npm run dev` and `npm start` run migrations and seed dummy data once. `DATABASE_PATH` defaults to `./data/kanban.sqlite`. An empty saved board or workspace is never reseeded. Keep database files out of Git.
 
 Copy `frontend/.env.example` to `frontend/.env.local` to configure AI. Set `AI_PROVIDER` (`openai` or `openrouter`), `AI_MODEL`, and the selected provider's `OPENAI_API_KEY` or `OPENROUTER_API_KEY`. Restart/redeploy after changes. The example pins `openrouter` / `nvidia/nemotron-3.5-super-vl:free`; no model/provider fallback occurs. Legacy `OPENAI_MODEL` applies only to OpenAI when `AI_MODEL` is unset. Without a key the board still works. Keys stay server-side, never in `NEXT_PUBLIC_`, logs, commits, or images.
 
 AI needs outbound HTTPS from the Node.js server. If it cannot reach the provider, restart the server in an environment with internet access; loading the board alone does not verify AI connectivity.
 
-The assistant works on any board, by title or full path ("Project board > Wedding"); the board in view is the default. It can create, edit, and move cards (also between boards), give a card its own board, and create, rename, or delete lists. List deletion always asks for confirmation, including empty lists; Cancel leaves the whole request unapplied. One request can build a board, its lists and their cards. Providers implement `AssistantProvider.generatePlan`; current OpenAI/OpenRouter protocols live in `app/server/assistant/`. Proposals use the saved board revision and commit atomically. Recent chat and board content go to the selected provider with `store: false`; upstream retention depends on the provider.
+The assistant works on any board, by title or full path ("Project board > Wedding"); the board in view is the default. It can create, edit, and move cards (also between boards), give a card its own board (but not create, rename or delete top-level boards), and create, rename, or delete lists. List deletion always asks for confirmation, including empty lists; Cancel leaves the whole request unapplied. One request can build a board, its lists and their cards. Providers implement `AssistantProvider.generatePlan`; current OpenAI/OpenRouter protocols live in `app/server/assistant/`. Proposals use the saved board revision and commit atomically. Recent chat and board content go to the selected provider with `store: false`; upstream retention depends on the provider.
 
 For which checks to run, see [TESTING.md](TESTING.md); CI runs the full suite on pull requests. During development, from `frontend`:
 

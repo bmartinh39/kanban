@@ -1,7 +1,7 @@
 import { type Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
 import { workspaceOf } from "../app/assistant-commands";
-import { assistantLauncher, assistantPanel, dismissAssistant, revealAssistant } from "./assistant-controls";
+import { assistantApi, assistantLauncher, assistantPanel, dismissAssistant, revealAssistant } from "./assistant-controls";
 
 const operation = (fields: Record<string, unknown>) => ({
   type: "create", list: null, sourceList: null, card: null, title: null, details: null, ...fields,
@@ -25,7 +25,7 @@ test("Enter sends once, Shift+Enter adds a newline, and composition does not sen
   let release!: () => void;
   const pending = new Promise<void>(resolve => { release = resolve; });
   const requests: string[] = [];
-  await page.route("**/api/assistant", async route => {
+  await page.route(assistantApi, async route => {
     const body = route.request().postDataJSON();
     requests.push(body.messages.at(-1).content);
     await pending;
@@ -68,7 +68,7 @@ test("assistant creates, edits and moves cards using the current board, then rel
   page.on("pageerror", error => errors.push(error.message));
   let turn = 0;
   let cardId = "";
-  await page.route("**/api/assistant", async route => {
+  await page.route(assistantApi, async route => {
     const body = route.request().postDataJSON();
     expect(body.revision).toBe(boardState.revision);
     expect(body).not.toHaveProperty("board");
@@ -112,7 +112,7 @@ test("assistant creates, edits and moves cards using the current board, then rel
 
 test("assistant preserves cards on clarification, invalid targets and service failure", async ({ page, boardState }) => {
   let turn = 0;
-  await page.route("**/api/assistant", async route => {
+  await page.route(assistantApi, async route => {
     const responses = [
       { message: "Which card do you mean?", operations: [] },
       { message: "Done", operations: [operation({ list: "Missing list", title: "Do not create" })] },
@@ -136,7 +136,7 @@ test("assistant preserves cards on clarification, invalid targets and service fa
 test("assistant rejects a stale reply and keeps the board's manual changes", async ({ page, boardState }) => {
   let release!: () => void;
   const wait = new Promise<void>(resolve => { release = resolve; });
-  await page.route("**/api/assistant", async route => {
+  await page.route(assistantApi, async route => {
     await wait;
     await route.fulfill({ json: { workspace: workspaceOf(boardState.columns), message: "Done", revision: route.request().postDataJSON().revision, operations: [operation({ list: "Ideas", title: "Stale task" })] } });
   });
@@ -157,7 +157,7 @@ test("assistant rejects a stale reply and keeps the board's manual changes", asy
 
 test("assistant explains a server connection failure and can retry without changing the board early", async ({ page, boardState }) => {
   let turn = 0;
-  await page.route("**/api/assistant", route => {
+  await page.route(assistantApi, route => {
     const revision = route.request().postDataJSON().revision;
     return turn++ === 0
       ? route.fulfill({ status: 502, json: { workspace: workspaceOf(boardState.columns), error: "The assistant server could not reach the AI provider. Check the server's internet access and try again. No changes were made." } })
@@ -182,7 +182,7 @@ test("assistant explains a server connection failure and can retry without chang
 
 test("a follow-up after a very long clarification is still accepted (issue #16)", async ({ page, boardState }) => {
   const sent: { role: string; content: string }[][] = [];
-  await page.route("**/api/assistant", async route => {
+  await page.route(assistantApi, async route => {
     const body = route.request().postDataJSON();
     sent.push(body.messages);
     const message = sent.length === 1 ? "Which card do you mean? ".repeat(400) : "Got it.";
@@ -227,7 +227,7 @@ test("desktop assistant stays visible, is keyboard accessible, and fits the view
 
 test("desktop assistant collapses to a top-bar launcher and reopens with its conversation and draft", async ({ page, boardState }) => {
   test.skip(page.viewportSize()!.width <= 700);
-  await page.route("**/api/assistant", route => route.fulfill({ json: { workspace: workspaceOf(boardState.columns),
+  await page.route(assistantApi, route => route.fulfill({ json: { workspace: workspaceOf(boardState.columns),
     message: "Which card do you mean?", operations: [], revision: route.request().postDataJSON().revision,
   } }));
   await openChat(page);
@@ -288,7 +288,7 @@ test("mobile drawer opens over the board and keeps the conversation and draft af
   const errors: string[] = [];
   page.on("pageerror", error => errors.push(error.message));
   page.on("console", message => { if (message.type() === "error") errors.push(message.text()); });
-  await page.route("**/api/assistant", route => route.fulfill({ json: { workspace: workspaceOf(boardState.columns),
+  await page.route(assistantApi, route => route.fulfill({ json: { workspace: workspaceOf(boardState.columns),
     message: "Which card do you mean?", operations: [], revision: route.request().postDataJSON().revision,
   } }));
   await page.goto("/");
