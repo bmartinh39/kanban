@@ -1,5 +1,8 @@
 import type { Page } from "@playwright/test";
 
+/** The assistant API, which names the board in view with `?board=<id>`. */
+export const assistantApi = /\/api\/assistant(\?.*)?$/;
+
 export function assistantPanel(page: Page) {
   return page.getByLabel("Board assistant", { exact: true });
 }

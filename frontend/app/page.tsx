@@ -3,17 +3,17 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { flushSync } from "react-dom";
 import { DndContext, DragOverlay, KeyboardSensor, MouseSensor, TouchSensor, useSensor, useSensors, type DragCancelEvent, type DragEndEvent, type DragOverEvent } from "@dnd-kit/core";
-import { Bot, Plus, SquareKanban } from "lucide-react";
+import { Bot, LayoutGrid, Plus, SquareKanban } from "lucide-react";
 import { columnCoordinates } from "./keyboard-coordinates";
 import { boardCollisionDetection } from "./drag-collision";
 import { createDragAnnouncements, getCardMove, getListMove } from "./drag-announcements";
 import { boardReducer, type BoardCommand, type Card, type CardPriority, type Column } from "./board-state";
 import { boardInUrl, fetchBoard, useBoard } from "./use-board";
-import type { BoardSnapshot } from "./board-commands";
+import type { BoardSnapshot, TopLevelBoard } from "./board-commands";
 import { BoardHeader } from "./board-header";
 import { boardHref, openInPlace } from "./board-links";
 import { AssistantChat } from "./assistant-chat";
-import { DeleteCardDialog, DeleteListDialog } from "./delete-list-dialog";
+import { DeleteBoardDialog, DeleteCardDialog, DeleteListDialog } from "./delete-list-dialog";
 import { prepareActions, type AssistantPlan, type AssistantWorkspace } from "./assistant-commands";
 import { AddItemDialog } from "./add-item-dialog";
 import { BoardColumn, BoardLane, ListDragPreview } from "./board-column";
@@ -21,6 +21,7 @@ import { shortestLane, visibleLanes } from "./board-lanes";
 import { useLaneCount } from "./use-lane-count";
 import { nextListColor } from "./list-colors";
 import { CardDragPreview } from "./task-card";
+import { WorkspaceMenu } from "./workspace-menu";
 
 const emptyBoard: Column[] = [];
 const dragInstructions = "Press Space to pick up a card or list. Use Up and Down to reorder a card within its column, " +
@@ -28,9 +29,12 @@ const dragInstructions = "Press Space to pick up a card or list. Use Up and Down
   "and up or down its lane with Up and Down. Press Space to drop, or Escape to cancel.";
 
 /** Whether a board read back after a failed save already contains the command's result. */
-function committed(board: Column[], action: BoardCommand) {
+function committed(snapshot: BoardSnapshot | null, action: BoardCommand) {
+  const board = snapshot?.columns ?? [];
   const cards = board.flatMap(column => column.cards);
   switch (action.type) {
+    case "add-board": return !!snapshot?.boards.some(item => item.id === action.boardId);
+    case "rename-board": return !!snapshot?.boards.some(item => item.id === action.boardId && item.title === action.title);
     case "add": return cards.some(card => card.id === action.card.id);
     case "create-list": return board.some(column => column.id === action.listId);
     case "rename": return board.some(column => column.id === action.columnId && column.name === action.name);
@@ -58,7 +62,7 @@ export default function Home() {
       return null;
     } catch (error) {
       // A failed save is read back. If that shows the command committed, treat it as saved.
-      return committed(storage.current.current?.columns ?? [], action) ? null : (error as Error).message;
+      return committed(storage.current.current, action) ? null : (error as Error).message;
     }
   }
   // The batch is saved against the revision it was planned for; a changed board is rejected, never merged.
@@ -72,6 +76,8 @@ export default function Home() {
   const [addingList, setAddingList] = useState(false);
   const [deletingCard, setDeletingCard] = useState<{ card: Card; columnId: string } | null>(null);
   const [deletingList, setDeletingList] = useState<Column | null>(null);
+  const [addingBoard, setAddingBoard] = useState(false);
+  const [deletingBoard, setDeletingBoard] = useState<TopLevelBoard | null>(null);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [listDrop, setListDrop] = useState<{ before?: string; laneEnd?: number } | null>(null);
   const [assistantOpen, setAssistantOpen] = useState(false);
@@ -103,9 +109,9 @@ export default function Home() {
       try { next = await fetchBoard(boardId); } catch { /* next stays undefined */ }
       if (push) window.history.pushState(null, "", boardHref(boardId));
       const leaving = storage.current.current?.path;
-      const opening = next?.path && (leaving ? next.path.at(-2)?.boardId === leaving.at(-1)!.boardId : next.path.length === 2);
+      const opening = !!leaving && next?.path?.at(-2)?.boardId === leaving.at(-1)!.boardId;
       // Going up: the card on the destination board that leads down to the board being left.
-      const up = !leaving ? -1 : boardId === undefined ? 0 : leaving.findIndex(board => board.boardId === boardId);
+      const up = !leaving ? -1 : leaving.findIndex(board => board.boardId === next?.path?.at(-1)!.boardId);
       const intoCard = up >= 0 && up < leaving!.length - 1 ? leaving![up + 1].cardId : undefined;
       const morph = (cardId?: string) => Array.from(document.querySelectorAll<HTMLElement>("[data-testid]"))
         .find(element => cardId && element.dataset.testid === `card-${cardId}`);
@@ -151,12 +157,32 @@ export default function Home() {
     return () => window.removeEventListener("popstate", handler);
   }, []);
   const path = storage.snapshot?.path;
-  const title = path?.at(-1)!.title ?? "Project board";
-  useEffect(() => { document.title = `Forma | ${title}`; }, [title]);
+  const title = path?.at(-1)!.title;
+  useEffect(() => { document.title = title ? `Forma | ${title}` : "Forma"; }, [title]);
 
   async function createBoard(cardId: string) {
     const boardId = crypto.randomUUID();
     if (!await saveCommand({ type: "create-board", cardId, boardId })) await openBoard(boardId);
+  }
+  // Top-level boards (issue #13), from the workspace menu.
+  async function addBoard(boardId: string, name: string) {
+    const error = await saveCommand({ type: "add-board", boardId, title: name.trim() });
+    if (error) return error;
+    flushSync(() => setAddingBoard(false));
+    await openBoard(boardId);
+    return null;
+  }
+  async function deleteBoard(board: TopLevelBoard) {
+    setDeletingBoard(null);
+    if (board.id !== path?.[0].boardId) {
+      await dispatch({ type: "delete-board", boardId: board.id });
+      addTrigger.current?.focus({ preventScroll: true });
+      return;
+    }
+    // The board in view goes, so the save asks for the first remaining board, which is then shown at `/`.
+    try { await storage.save([{ type: "delete-board", boardId: board.id }], undefined, null); } catch { return; }
+    window.history.replaceState(null, "", boardHref());
+    boardTitle.current?.focus({ preventScroll: true });
   }
 
   // Lists and cards resize between two layouts. A view transition morphs each box once and
@@ -222,6 +248,7 @@ export default function Home() {
       setAddingTo(null);
       setAddingList(false);
     });
+    setAddingBoard(false);
     // The empty board's Add list button is gone once a list exists; the toolbar's takes its place.
     (addTrigger.current?.isConnected ? addTrigger.current : document.querySelector<HTMLButtonElement>(".add-list"))?.focus();
   }
@@ -251,6 +278,7 @@ export default function Home() {
   function cancelDelete() {
     setDeletingList(null);
     setDeletingCard(null);
+    setDeletingBoard(null);
     requestAnimationFrame(() => addTrigger.current?.focus({ preventScroll: true }));
   }
 
@@ -300,7 +328,7 @@ export default function Home() {
       <h1>Forma</h1>
       {storage.missing ? <>
         <p role="alert">This board no longer exists.</p>
-        <a className="primary-button" href={boardHref()} onClick={event => openInPlace(event, () => void openBoard(undefined))}>Go to Project board</a>
+        <a className="primary-button" href={boardHref()} onClick={event => openInPlace(event, () => void openBoard(undefined))}>Go to your boards</a>
       </> : storage.loading ? <p role="status">Loading your board...</p> : <>
         <p role="alert">{storage.error}</p>
         <button className="primary-button" onClick={() => void storage.load()}>Retry loading board</button>
@@ -314,6 +342,10 @@ export default function Home() {
         <span className="brand-mark" aria-hidden="true"><span /><span /><span /><span /></span>
         forma<span className="brand-period">.</span>
       </div>
+      <WorkspaceMenu boards={storage.snapshot.boards} current={path?.[0].boardId} busy={busy}
+        onOpen={boardId => void openBoard(boardId)}
+        onCreate={trigger => { addTrigger.current = trigger; setAddingBoard(true); }}
+        onDelete={(board, trigger) => { addTrigger.current = trigger; setDeletingBoard(board); }} />
       <button
         type="button"
         ref={assistantLauncher}
@@ -327,8 +359,10 @@ export default function Home() {
     </header>
     <main>
       <div className="board-toolbar">
-        <BoardHeader path={path} titleRef={boardTitle} busy={busy} onNavigate={boardId => void openBoard(boardId)}
-          onRename={name => saveCommand({ type: "edit", cardId: path!.at(-1)!.cardId!, title: name })} />
+        {path ? <BoardHeader path={path} titleRef={boardTitle} busy={busy} onNavigate={boardId => void openBoard(boardId)}
+          onRename={name => saveCommand(path.length > 1 ? { type: "edit", cardId: path.at(-1)!.cardId!, title: name }
+            : { type: "rename-board", boardId: path[0].boardId, title: name })} />
+          : <div className="board-label"><LayoutGrid size={19} aria-hidden="true" /><h1 ref={boardTitle} tabIndex={-1}>Boards</h1></div>}
         <span className="save-status" aria-live="polite">{saveStatus}</span>
         {board.length > 0 && <button className="primary-button add-list" aria-disabled={busy || activeId !== null} onClick={openAddList}>
           <Plus size={16} aria-hidden="true" /> Add list
@@ -373,7 +407,19 @@ export default function Home() {
             onOpenBoard={boardId => void openBoard(boardId)}
             />)}
           </BoardLane>)}</div>
-          {!board.length && <section className="empty-board" aria-labelledby="empty-board-title">
+          {!path && <section className="empty-board" aria-labelledby="empty-board-title">
+            <span className="empty-board-icon"><LayoutGrid size={26} strokeWidth={1.8} aria-hidden="true" /></span>
+            <h2 id="empty-board-title">No boards yet</h2>
+            <p>Create a board to start organizing your work.</p>
+            <button className="primary-button add-board" aria-disabled={busy} onClick={event => {
+              if (busy) return;
+              addTrigger.current = event.currentTarget;
+              setAddingBoard(true);
+            }}>
+              <Plus size={16} aria-hidden="true" /> New board
+            </button>
+          </section>}
+          {path && !board.length && <section className="empty-board" aria-labelledby="empty-board-title">
             <span className="empty-board-icon"><SquareKanban size={26} strokeWidth={1.8} aria-hidden="true" /></span>
             <h2 id="empty-board-title">This board is empty</h2>
             <p>Add a list to start organizing {title}.</p>
@@ -391,7 +437,7 @@ export default function Home() {
         onCollapse={() => collapseAssistant(true, () => assistantLauncher.current?.focus())}
         boardId={path?.at(-1)!.boardId}
         revision={storage.snapshot.revision}
-        disabled={busy}
+        disabled={busy || !path}
         onRefresh={() => void storage.load()}
         onApply={applyAssistant}
       />
@@ -403,6 +449,8 @@ export default function Home() {
     />}
     {addingList && <AddItemDialog defaultColor={nextListColor(savedBoard.length)} onClose={closeDialog} onAdd={(listId, name, _details, color) => createList(listId, name, color)} />}
     {deletingCard && <DeleteCardDialog card={deletingCard.card} onClose={cancelDelete} onDelete={() => deleteCard(deletingCard)} />}
+    {addingBoard && <AddItemDialog board onClose={closeDialog} onAdd={(boardId, name) => addBoard(boardId, name)} />}
+    {deletingBoard && <DeleteBoardDialog title={deletingBoard.title} onClose={cancelDelete} onDelete={() => void deleteBoard(deletingBoard)} />}
     {deletingList && <DeleteListDialog columns={[deletingList]} onClose={cancelDelete} onDelete={() => deleteList(deletingList)} />}
   </div>;
 }

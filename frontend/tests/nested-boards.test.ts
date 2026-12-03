@@ -46,11 +46,11 @@ describe("nested boards (issue #76)", () => {
     expect(boardRepository(db).read()).toEqual({ revision: 7, columns: [
       { id: "todo", name: "To do", color: "#79bdf0", lane: 1, cards: [{ id: "x1", title: "First", details: "Kept", priority: "high" }, { id: "x2", title: "Second", details: "" }] },
       { id: "later", name: "Later", color: "#c08cf0", lane: 0, cards: [] },
-    ] });
+    ], path: [{ boardId: "main", title: "Project board" }], boards: [{ id: "main", title: "Project board" }] });
     expect(db.prepare("SELECT id, card_id FROM boards").all()).toEqual([{ id: "main", card_id: null }]);
     expect(db.prepare("SELECT DISTINCT board_id FROM columns").all()).toEqual([{ board_id: "main" }]);
     expect(db.pragma("foreign_key_check")).toEqual([]);
-    expect(db.pragma("user_version", { simple: true })).toBe(6);
+    expect(db.pragma("user_version", { simple: true })).toBe(7);
   });
 
   it("creates an empty board for a card, once, and reads it with its path", () => {
@@ -58,8 +58,9 @@ describe("nested boards (issue #76)", () => {
     const saved = repo.mutate(0, [{ type: "create-board", cardId: "c1", boardId: "b1" }]);
     expect(saved.revision).toBe(1);
     expect(saved.columns[0].cards[0]).toEqual({ ...initialBoard[0].cards[0], boardId: "b1" });
-    expect(saved).not.toHaveProperty("path");
-    expect(repo.read("b1")).toEqual({ revision: 1, columns: [], path: [{ boardId: "main", title: "Project board" }, { boardId: "b1", cardId: "c1", title: initialBoard[0].cards[0].title }] });
+    expect(saved.path).toEqual([{ boardId: "main", title: "Project board" }]);
+    expect(repo.read("b1")).toEqual({ revision: 1, columns: [], boards: [{ id: "main", title: "Project board" }],
+      path: [{ boardId: "main", title: "Project board" }, { boardId: "b1", cardId: "c1", title: initialBoard[0].cards[0].title }] });
     for (const action of [
       { type: "create-board", cardId: "c1", boardId: "other" },
       { type: "create-board", cardId: "c2", boardId: "b1" },
@@ -75,6 +76,7 @@ describe("nested boards (issue #76)", () => {
   it("saves lists and cards on a nested board with IDs unique across boards and deep paths", () => {
     const repo = nest();
     expect(repo.read("b2")).toEqual({ revision: 3, columns: [{ id: "l2", name: "l2", color: "#6fd6a8", lane: 0, cards: [{ id: "n2", title: "n2", details: "" }] }],
+      boards: [{ id: "main", title: "Project board" }],
       path: [{ boardId: "main", title: "Project board" }, { boardId: "b1", cardId: "c1", title: initialBoard[0].cards[0].title }, { boardId: "b2", cardId: "n1", title: "n1" }] });
     expect(repo.read("b1").columns[0].cards).toEqual([{ id: "n1", title: "n1", details: "", boardId: "b2" }]);
     expect(() => repo.mutate(3, [add("l2", "c1")], "b2")).toThrow("card ID is already in use");

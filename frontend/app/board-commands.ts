@@ -3,12 +3,19 @@ import { batchLimit, fieldCharacterLimit, idCharacterLimit, laneLimit } from "./
 import { isListColor } from "./list-colors";
 
 /**
- * One board as saved. `path` is present only on a nested board (issue #76): the boards from its top-level board
- * down to this one. A nested board's title is its owning card's title; a top-level board is "Project board".
+ * One board as saved. `path` holds the boards from its top-level board down to this one (issue #76); a nested
+ * board's title is its owning card's title. `boards` lists every top-level board (issue #13). A workspace with
+ * no boards reads as no `path` and no columns.
  */
-export type BoardSnapshot = { columns: Column[]; revision: number; path?: { boardId: string; title: string; cardId?: string }[] };
-/** Every saved board by id. `cardId` is the card that owns the board, or null for a top-level board. */
-export type Workspace = Map<string, { cardId: string | null; columns: Column[] }>;
+export type BoardSnapshot = {
+  columns: Column[];
+  revision: number;
+  path?: { boardId: string; title: string; cardId?: string }[];
+  boards: TopLevelBoard[];
+};
+export type TopLevelBoard = { id: string; title: string };
+/** Every saved board by id. `cardId` is the card that owns the board, or null for a top-level board, which has a `title`. */
+export type Workspace = Map<string, { cardId: string | null; title?: string; columns: Column[] }>;
 
 export class InvalidCommand extends Error {}
 
@@ -36,6 +43,9 @@ function validCommand(action: Record<string, unknown>) {
     case "rename": return id(action.columnId) && text(action.name);
     case "delete": return id(action.cardId);
     case "create-board": return id(action.cardId) && id(action.boardId);
+    case "add-board":
+    case "rename-board": return id(action.boardId) && text(action.title);
+    case "delete-board": return id(action.boardId);
     case "set-priority": return id(action.cardId) && (action.priority === null || validPriority(action.priority));
     case "add": {
       const card = action.card;
@@ -84,6 +94,7 @@ const boardOfColumn = (workspace: Workspace, columnId: string) =>
  */
 export function applyWorkspaceCommands(workspace: Workspace, boardId: string, actions: BoardCommand[]): Workspace {
   return actions.reduce((current, action) => {
+    if (action.type === "add-board" || action.type === "rename-board" || action.type === "delete-board") return applyTopLevel(current, action);
     const columns = allColumns(current);
     const usedIds = new Set([...columns.map(column => column.id), ...columns.flatMap(column => column.cards.map(card => card.id))]);
     if (action.type === "add" && usedIds.has(action.card.id)) throw new InvalidCommand("This card ID is already in use.");
@@ -102,6 +113,22 @@ export function applyWorkspaceCommands(workspace: Workspace, boardId: string, ac
     }
     return withoutOrphanBoards(next);
   }, workspace);
+}
+
+/** Top-level boards (issue #13). Nested boards take their card's title and go with their card instead. */
+function applyTopLevel(workspace: Workspace, action: Extract<BoardCommand, { type: "add-board" | "rename-board" | "delete-board" }>): Workspace {
+  if (action.type !== "delete-board" && !action.title.trim()) throw new InvalidCommand("Board titles cannot be blank.");
+  if (action.type === "add-board") {
+    if (workspace.has(action.boardId)) throw new InvalidCommand("This board ID is already in use.");
+    return new Map(workspace).set(action.boardId, { cardId: null, title: action.title.trim(), columns: [] });
+  }
+  const board = workspace.get(action.boardId);
+  if (!board) throw new InvalidCommand("The target board no longer exists.");
+  if (board.cardId !== null) throw new InvalidCommand("Only top-level boards can be renamed or deleted this way.");
+  const next = new Map(workspace);
+  if (action.type === "rename-board") return next.set(action.boardId, { ...board, title: action.title.trim() });
+  next.delete(action.boardId);
+  return withoutOrphanBoards(next);
 }
 
 function moveAcrossBoards(workspace: Workspace, boardId: string, action: Extract<BoardCommand, { type: "move" }>): Workspace {

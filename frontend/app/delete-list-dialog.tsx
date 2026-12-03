@@ -69,3 +69,12 @@ export function DeleteCardDialog({ card, onClose, onDelete }: { card: Card; onCl
     <p>This cannot be undone.</p>
   </DeleteConfirmationDialog>;
 }
+
+/** A top-level board (issue #13) goes with everything inside it, nested boards included. */
+export function DeleteBoardDialog({ title, onClose, onDelete }: { title: string; onClose: () => void; onDelete: () => void }) {
+  return <DeleteConfirmationDialog title="Delete this board?" confirmLabel="Delete board" onClose={onClose} onDelete={onDelete}>
+    <p>Delete <strong>{title}</strong> and all its lists and cards?</p>
+    <BoardsWarning>Boards inside its cards are deleted too, with everything inside them.</BoardsWarning>
+    <p>This cannot be undone.</p>
+  </DeleteConfirmationDialog>;
+}

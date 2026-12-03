@@ -1,7 +1,7 @@
 import { type Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
 import { workspaceOf } from "../app/assistant-commands";
-import { dismissAssistant, revealAssistant } from "./assistant-controls";
+import { assistantApi, dismissAssistant, revealAssistant } from "./assistant-controls";
 
 const listOperation = (type: string, list: string | null, title: string | null = null) => ({ type, list, title, card: null, sourceList: null, details: null });
 async function send(page: Page, text: string) {
@@ -15,7 +15,7 @@ test("assistant creates and renames a list, then confirms empty-list deletion", 
   page.on("pageerror", error => errors.push(error.message));
   const operations = [listOperation("create-list", null, "Release"), listOperation("rename-list", "Release", "Shipped"), listOperation("delete-list", "Shipped")];
   let turn = 0;
-  await page.route("**/api/assistant", route => route.fulfill({ json: { workspace: workspaceOf(boardState.columns), message: "Done", revision: boardState.revision, operations: [operations[turn++]] } }));
+  await page.route(assistantApi, route => route.fulfill({ json: { workspace: workspaceOf(boardState.columns), message: "Done", revision: boardState.revision, operations: [operations[turn++]] } }));
   await page.goto("/");
   await revealAssistant(page);
   await expect(page).toHaveTitle(/Forma/);
@@ -42,7 +42,7 @@ test("assistant creates and renames a list, then confirms empty-list deletion", 
 });
 
 test("assistant cancellation by Cancel, Escape, or close preserves every action in a batch", async ({ page, boardState }) => {
-  await page.route("**/api/assistant", route => route.fulfill({ json: { workspace: workspaceOf(boardState.columns), message: "Already deleted", revision: boardState.revision, operations: [listOperation("create-list", null, "Do not create"), listOperation("delete-list", "Ideas")] } }));
+  await page.route(assistantApi, route => route.fulfill({ json: { workspace: workspaceOf(boardState.columns), message: "Already deleted", revision: boardState.revision, operations: [listOperation("create-list", null, "Do not create"), listOperation("delete-list", "Ideas")] } }));
   await page.goto("/");
   await revealAssistant(page);
   const before = structuredClone(boardState);
@@ -61,7 +61,7 @@ test("assistant cancellation by Cancel, Escape, or close preserves every action 
 });
 
 test("assistant confirms all deletions with accurate counts after earlier card moves", async ({ page, boardState }) => {
-  await page.route("**/api/assistant", route => route.fulfill({ json: { workspace: workspaceOf(boardState.columns), message: "Proposed", revision: boardState.revision, operations: [
+  await page.route(assistantApi, route => route.fulfill({ json: { workspace: workspaceOf(boardState.columns), message: "Proposed", revision: boardState.revision, operations: [
     { type: "move", list: "Done", sourceList: "Ideas", card: "Give the homepage a fresh start", title: null, details: null },
     listOperation("delete-list", "Done"), listOperation("delete-list", "Planned"),
   ] } }));
@@ -81,7 +81,7 @@ test("assistant confirms all deletions with accurate counts after earlier card m
 });
 
 test("assistant rejects a stale deletion confirmation without replaying the batch", async ({ page, boardState }) => {
-  await page.route("**/api/assistant", route => route.fulfill({ json: { workspace: workspaceOf(boardState.columns), message: "Proposed", revision: boardState.revision, operations: [listOperation("delete-list", "Ideas")] } }));
+  await page.route(assistantApi, route => route.fulfill({ json: { workspace: workspaceOf(boardState.columns), message: "Proposed", revision: boardState.revision, operations: [listOperation("delete-list", "Ideas")] } }));
   await page.goto("/");
   await revealAssistant(page);
   await send(page, "Delete Ideas");
@@ -98,7 +98,7 @@ test("assistant rejects a stale deletion confirmation without replaying the batc
 });
 
 test("invalid list batches leave the board unchanged without opening confirmation", async ({ page, boardState }) => {
-  await page.route("**/api/assistant", route => route.fulfill({ json: { workspace: workspaceOf(boardState.columns), message: "Done", revision: boardState.revision, operations: [listOperation("create-list", null, "Do not create"), listOperation("delete-list", "Missing")] } }));
+  await page.route(assistantApi, route => route.fulfill({ json: { workspace: workspaceOf(boardState.columns), message: "Done", revision: boardState.revision, operations: [listOperation("create-list", null, "Do not create"), listOperation("delete-list", "Missing")] } }));
   await page.goto("/");
   await revealAssistant(page);
   await send(page, "Create Do not create and delete Missing");

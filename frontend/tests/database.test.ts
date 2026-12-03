@@ -8,6 +8,8 @@ import { boardRepository } from "../app/server/db/repository";
 import { initialBoard } from "../app/board-state";
 import { insertBoard, legacyDatabase } from "./legacy-database";
 
+/** How the seeded top-level board reads (issue #13). */
+const main = { path: [{ boardId: "main", title: "Project board" }], boards: [{ id: "main", title: "Project board" }] };
 let folder: string;
 let db: Database.Database;
 /** Opens, migrating, a database an older release left at `version` (issue #82). */
@@ -29,7 +31,7 @@ describe("SQLite persistence", () => {
     expect(db.prepare("SELECT COUNT(*) AS count FROM cards").get()).toEqual({ count: 7 });
     repo.mutate(1, saved.columns.map(column => ({ type: "delete-list", columnId: column.id })));
     db.close(); db = openDatabase(join(folder, "board.sqlite"), true);
-    expect(boardRepository(db).read()).toEqual({ revision: 2, columns: [] });
+    expect(boardRepository(db).read()).toEqual({ revision: 2, columns: [], ...main });
     expect(boardRepository(db).mutate(2, [{ type: "create-list", listId: "fresh", name: "Fresh", color: "#6fd6a8", lane: 0 }]).columns).toEqual([{ id: "fresh", name: "Fresh", color: "#6fd6a8", lane: 0, cards: [] }]);
   });
   it("can move a card out before deleting its old list in the same batch", () => {
@@ -41,7 +43,7 @@ describe("SQLite persistence", () => {
   it("rolls back card removal when list deletion fails", () => {
     db.exec("CREATE TRIGGER fail_delete BEFORE DELETE ON columns BEGIN SELECT RAISE(ABORT, 'test delete failure'); END;");
     expect(() => boardRepository(db).mutate(0, [{ type: "delete-list", columnId: "ideas" }])).toThrow("test delete failure");
-    expect(boardRepository(db).read()).toEqual({ columns: initialBoard, revision: 0 });
+    expect(boardRepository(db).read()).toEqual({ columns: initialBoard, revision: 0, ...main });
   });
   it("keeps new lists, order, names and cards after reopening without reseeding", () => {
     const saved = boardRepository(db).mutate(0, [
@@ -66,7 +68,7 @@ describe("SQLite persistence", () => {
       { type: "create-list", listId: "new", name: "Duplicate", color: "#6fd6a8", lane: 0 },
       { type: "move", cardId: "missing", columnId: "new" },
     ]) expect(() => repo.mutate(0, [{ type: "create-list", listId: "new", name: "New", color: "#6fd6a8", lane: 0 }, later])).toThrow();
-    expect(repo.read()).toEqual({ columns: initialBoard, revision: 0 });
+    expect(repo.read()).toEqual({ columns: initialBoard, revision: 0, ...main });
   });
   it("rolls back list insertion if a later SQL write fails", () => {
     db.exec("CREATE TRIGGER fail_update BEFORE UPDATE ON cards BEGIN SELECT RAISE(ABORT, 'test storage failure'); END;");
@@ -74,14 +76,14 @@ describe("SQLite persistence", () => {
       { type: "create-list", listId: "new", name: "New", color: "#6fd6a8", lane: 0 },
       { type: "move", cardId: "c1", columnId: "new" },
     ])).toThrow("test storage failure");
-    expect(boardRepository(db).read()).toEqual({ columns: initialBoard, revision: 0 });
+    expect(boardRepository(db).read()).toEqual({ columns: initialBoard, revision: 0, ...main });
   });
   it("initializes once with foreign keys, WAL, full sync, schema version, and dummy data", () => {
-    expect(boardRepository(db).read()).toEqual({ columns: initialBoard, revision: 0 });
+    expect(boardRepository(db).read()).toEqual({ columns: initialBoard, revision: 0, ...main });
     expect(db.pragma("journal_mode", { simple: true })).toBe("wal");
     expect(db.pragma("foreign_keys", { simple: true })).toBe(1);
     expect(db.pragma("synchronous", { simple: true })).toBe(2);
-    expect(db.pragma("user_version", { simple: true })).toBe(6);
+    expect(db.pragma("user_version", { simple: true })).toBe(7);
     expect(db.pragma("busy_timeout", { simple: true })).toBe(5000);
   });
   it("upgrades a saved board to support optional priorities without changing its revision or cards", () => {
@@ -90,7 +92,7 @@ describe("SQLite persistence", () => {
     const repo = upgrade(1, old => insertBoard(old, columns, 1));
     // Version 1 had no colors or lanes; their migrations derive them from the list order, as the seed shows them.
     const existing = repo.read();
-    expect(existing).toEqual({ revision: 1, columns });
+    expect(existing).toEqual({ revision: 1, columns, ...main });
     const priority = { type: "set-priority", cardId: "c1", priority: "medium" };
     const saved = repo.mutate(existing.revision, [priority]);
     expect(saved.columns[0].cards[0]).toEqual({ ...existing.columns[0].cards[0], priority: "medium" });
@@ -169,11 +171,11 @@ describe("SQLite persistence", () => {
   it("rolls back a whole SQL batch if a later write fails", () => {
     db.exec("CREATE TRIGGER fail_update BEFORE UPDATE ON cards BEGIN SELECT RAISE(ABORT, 'test storage failure'); END;");
     expect(() => boardRepository(db).mutate(0, [{ type: "rename", columnId: "ideas", name: "Changed" }, { type: "edit", cardId: "c1", details: "Changed" }])).toThrow("test storage failure");
-    expect(boardRepository(db).read()).toEqual({ columns: initialBoard, revision: 0 });
+    expect(boardRepository(db).read()).toEqual({ columns: initialBoard, revision: 0, ...main });
   });
   it("invalid later targets leave earlier valid actions unchanged", () => {
     expect(() => boardRepository(db).mutate(0, [{ type: "delete", cardId: "c1" }, { type: "edit", cardId: "c1", title: "Gone" }])).toThrow("no longer exists");
-    expect(boardRepository(db).read()).toEqual({ columns: initialBoard, revision: 0 });
+    expect(boardRepository(db).read()).toEqual({ columns: initialBoard, revision: 0, ...main });
   });
   it("does not increment revision on empty or unchanged operations", () => {
     const repo = boardRepository(db);
@@ -196,7 +198,7 @@ describe("SQLite persistence", () => {
   });
   it("refuses unmigrated and future schemas without damaging data", () => {
     expect(() => openDatabase(join(folder, "fresh.sqlite"))).toThrow("not initialized");
-    db.pragma("user_version = 7");
+    db.pragma("user_version = 8");
     expect(() => openDatabase(join(folder, "board.sqlite"), true)).toThrow("newer");
     expect(db.prepare("SELECT count(*) AS count FROM cards").get()).toEqual({ count: 12 });
   });

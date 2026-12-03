@@ -6,8 +6,10 @@ import { fieldCharacterLimit } from "./limits";
 import { ListColorPicker } from "./list-color-picker";
 
 type AddItemDialogProps = {
-  /** The target list for a new card; omitted when creating a list. */
+  /** The target list for a new card; omitted when creating a list or board. */
   columnName?: string;
+  /** Creates a top-level board (issue #13): a name only. */
+  board?: boolean;
   /** The preselected dot color when creating a list. */
   defaultColor?: string;
   onClose: () => void;
@@ -31,8 +33,9 @@ function trapFocus(event: KeyboardEvent<HTMLDialogElement>) {
   }
 }
 
-export function AddItemDialog({ columnName, defaultColor = "", onClose, onAdd }: AddItemDialogProps) {
-  const isList = columnName === undefined;
+export function AddItemDialog({ columnName, board = false, defaultColor = "", onClose, onAdd }: AddItemDialogProps) {
+  const isList = columnName === undefined && !board;
+  const isCard = columnName !== undefined;
   // Reused on retry, so a save that committed despite an error cannot be duplicated.
   const [id] = useState(() => crypto.randomUUID());
   const [saving, setSaving] = useState(false);
@@ -74,17 +77,17 @@ export function AddItemDialog({ columnName, defaultColor = "", onClose, onAdd }:
   >
     <form aria-describedby={error ? errorId : undefined} onSubmit={event => { event.preventDefault(); void submit(); }}>
       <div className="dialog-heading">
-        <h2 id={titleId}>{isList ? "Add a list" : "Add a card"}</h2>
+        <h2 id={titleId}>{board ? "Create a board" : isList ? "Add a list" : "Add a card"}</h2>
         <button type="button" className="icon-button" aria-label="Close dialog" onClick={onClose}><X size={20} /></button>
       </div>
-      {!isList && <p className="dialog-subtitle">List <strong>{columnName}</strong></p>}
-      <label htmlFor="item-title">{isList ? "List name" : "Title"} <span className="required-label">Required</span></label>
+      {isCard && <p className="dialog-subtitle">List <strong>{columnName}</strong></p>}
+      <label htmlFor="item-title">{board ? "Board name" : isList ? "List name" : "Title"} <span className="required-label">Required</span></label>
       <div className={isList ? "list-name-field" : undefined}>
         {isList && <span className="status-dot" style={{ background: color }} aria-hidden="true" />}
         <input
           id="item-title"
           ref={titleInput}
-          placeholder={isList ? "What is this stage called?" : "What needs to happen?"}
+          placeholder={board ? "What is this board for?" : isList ? "What is this stage called?" : "What needs to happen?"}
           value={title}
           onChange={event => setTitle(event.target.value)}
           maxLength={fieldCharacterLimit}
@@ -92,7 +95,7 @@ export function AddItemDialog({ columnName, defaultColor = "", onClose, onAdd }:
         />
       </div>
       {isList && <ListColorPicker color={color} onChange={setColor} />}
-      {!isList && <>
+      {isCard && <>
         <label htmlFor="card-details">Details <span className="optional-label">Optional</span></label>
         <textarea
           id="card-details"
@@ -115,7 +118,7 @@ export function AddItemDialog({ columnName, defaultColor = "", onClose, onAdd }:
         <button type="button" className="secondary-button" disabled={saving} onClick={onClose}>Cancel</button>
         <button className="primary-button" disabled={!title.trim() || saving}>
           {/* An icon that names the action leads its label (issue #71); a saving button shows only text. */}
-          {saving ? "Saving..." : <><Plus size={16} aria-hidden="true" /> {isList ? "Create list" : "Add card"}</>}
+          {saving ? "Saving..." : <><Plus size={16} aria-hidden="true" /> {board ? "Create board" : isList ? "Create list" : "Add card"}</>}
         </button>
       </div>
     </form>

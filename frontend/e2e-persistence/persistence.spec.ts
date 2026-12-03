@@ -1,4 +1,4 @@
-import { assistantPanel, revealAssistant } from "../e2e/assistant-controls";
+import { assistantApi, assistantPanel, revealAssistant } from "../e2e/assistant-controls";
 import { expectKeyboardDropTarget } from "../e2e/fixtures";
 import { expect, test, type Page } from "@playwright/test";
 import type { BoardSnapshot } from "../app/board-commands";
@@ -180,7 +180,7 @@ test("two tabs reject a stale save and reload canonical state", async ({ page, c
 test("controlled assistant proposals commit to the real database and stale proposals fail", async ({ page, context }, info) => {
   const title = `Assistant ${info.project.name}`;
   await open(page);
-  await page.route("**/api/assistant", async route => route.fulfill({ json: {
+  await page.route(assistantApi, async route => route.fulfill({ json: {
     workspace: await outline(page), revision: route.request().postDataJSON().revision,
     message: "Done", operations: [{ type: "create", list: "Ideas", sourceList: null, card: null, title, details: "Saved by assistant" }],
   } }));
@@ -196,7 +196,7 @@ test("controlled assistant proposals commit to the real database and stale propo
   await page.getByRole("dialog").getByRole("button", { name: "Delete card", exact: true }).click();
   await expect(page.getByRole("heading", { name: title })).toHaveCount(0);
   // The controlled plan's revision matches this stale tab, but the real write API rejects it.
-  await other.route("**/api/assistant", async route => route.fulfill({ json: {
+  await other.route(assistantApi, async route => route.fulfill({ json: {
     workspace: await outline(other), revision: route.request().postDataJSON().revision, message: "Done",
     operations: [{ type: "create", list: "Ideas", sourceList: null, card: null, title: "Must not save", details: null }],
   } }));

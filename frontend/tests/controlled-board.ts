@@ -4,13 +4,14 @@ import { applyCommands, type BoardSnapshot } from "../app/board-commands";
 import { workspaceOf } from "../app/assistant-commands";
 
 export function controlledBoard(assistant = vi.fn()) {
-  let snapshot: BoardSnapshot = { columns: structuredClone(initialBoard), revision: 0 };
+  const main = { path: [{ boardId: "main", title: "Project board" }], boards: [{ id: "main", title: "Project board" }] };
+  let snapshot: BoardSnapshot = { columns: structuredClone(initialBoard), revision: 0, ...main };
   const fetcher = vi.fn(async (url: string, options?: RequestInit) => {
     if (url === "/api/board") return Response.json(snapshot);
     if (url === "/api/board/actions") {
       const body = JSON.parse(options!.body as string);
       if (body.revision !== snapshot.revision) return Response.json({ error: "The board changed. Reload and retry." }, { status: 409 });
-      snapshot = { columns: applyCommands(snapshot.columns, body.actions), revision: snapshot.revision + 1 };
+      snapshot = { columns: applyCommands(snapshot.columns, body.actions), revision: snapshot.revision + 1, ...main };
       return Response.json(snapshot);
     }
     const result = await assistant(url, options);
