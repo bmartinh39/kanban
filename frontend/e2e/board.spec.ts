@@ -28,6 +28,9 @@ async function expectCardOrder(column: Locator, ids: string[]) {
   )).toEqual(ids.map(id => `card-${id}`));
 }
 
+/** Wide enough for three lanes beside the assistant, and tall enough that drops stay clear of auto-scroll (issue #88). */
+const wideBoard = { width: 1900, height: 1500 };
+
 async function pointerMove(page: Page, cardId: string, target: string) {
   const handle = page.getByTestId(`card-${cardId}`);
   await handle.scrollIntoViewIfNeeded();
@@ -37,6 +40,11 @@ async function pointerMove(page: Page, cardId: string, target: string) {
   const cards = column.getByRole("article");
   const lastCard = await cards.count() ? await cards.last().boundingBox() : null;
   const targetY = lastCard ? lastCard.y + lastCard.height + 12 : to.y + 80;
+  // dnd-kit scrolls the page while the dragged card's edge is in the outer 20% of the viewport. A drop there races
+  // that scroll, which can carry the target column away from the pointer before release (issue #88).
+  const card = (await handle.boundingBox())!;
+  const viewport = page.viewportSize()!;
+  expect(targetY + card.y + card.height - from.y, "the dropped card must end above the auto-scroll band").toBeLessThan(viewport.height * 0.8);
   // This wide-board scenario keeps both endpoints beside the persistent assistant.
   await page.mouse.move(from.x, from.y);
   await page.mouse.down();
@@ -359,7 +367,7 @@ test("touch swipes scroll the board and holding a card moves it", async ({ page 
 // Lists are prepared through the controlled board instead of deleting cards in the UI.
 async function showDone(page: Page, boardState: BoardSnapshot, cards: Card[]) {
   boardState.columns = boardState.columns.map(column => column.id === "done" ? { ...column, cards } : column);
-  await page.setViewportSize({ width: 1900, height: 1000 });
+  await page.setViewportSize(wideBoard);
   await page.reload();
   const done = page.getByRole("region", { name: "Done column", exact: true });
   await expectCardOrder(done, cards.map(card => card.id));
@@ -372,7 +380,7 @@ const takeCard = (boardState: BoardSnapshot, id: string) => {
 };
 
 test("appends by pointer to the end of a populated column", async ({ page }) => {
-  await page.setViewportSize({ width: 1900, height: 1000 });
+  await page.setViewportSize(wideBoard);
   const planned = page.getByRole("region", { name: "Planned column", exact: true });
   await pointerMove(page, "c1", "Planned");
   await expectCardOrder(planned, ["c4", "c5", "c1"]);
