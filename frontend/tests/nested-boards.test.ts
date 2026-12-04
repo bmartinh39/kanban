@@ -11,6 +11,8 @@ import { POST } from "../app/api/board/actions/route";
 import { initialBoard } from "../app/board-state";
 import { legacyDatabase } from "./legacy-database";
 
+// A signed-in user; tests/auth.test.ts covers the session check itself.
+vi.mock("../app/server/auth", () => ({ requireUser: vi.fn(async () => ({ id: "user" })) }));
 vi.mock("../app/server/db", () => ({ getBoardRepository: vi.fn() }));
 
 let folder: string;
@@ -50,7 +52,7 @@ describe("nested boards (issue #76)", () => {
     expect(db.prepare("SELECT id, card_id FROM boards").all()).toEqual([{ id: "main", card_id: null }]);
     expect(db.prepare("SELECT DISTINCT board_id FROM columns").all()).toEqual([{ board_id: "main" }]);
     expect(db.pragma("foreign_key_check")).toEqual([]);
-    expect(db.pragma("user_version", { simple: true })).toBe(7);
+    expect(db.pragma("user_version", { simple: true })).toBe(8);
   });
 
   it("creates an empty board for a card, once, and reads it with its path", () => {
@@ -145,10 +147,10 @@ describe("nested boards (issue #76)", () => {
     expect((await POST(request({ revision: 3, actions: [{ type: "delete", cardId: "c2" }] }))).status).toBe(409);
     expect((await POST(request({ revision: 4, actions: [] }, "?board=missing"))).status).toBe(404);
     expect((await GET(new Request("http://localhost/api/board?board=missing"))).status).toBe(404);
-    const nested = await GET(new Request("http://localhost/api/board?board=b2")).json();
+    const nested = await (await GET(new Request("http://localhost/api/board?board=b2"))).json();
     expect(nested.columns[0].cards.map((card: { id: string }) => card.id)).toEqual(["n2", "fresh"]);
     expect(nested.revision).toBe(4);
-    expect((await GET(new Request("http://localhost/api/board")).json()).columns[0].cards[0].boardId).toBe("b1");
+    expect((await (await GET(new Request("http://localhost/api/board"))).json()).columns[0].cards[0].boardId).toBe("b1");
   });
 
   it("outlines every board for the assistant with paths, list names and card titles only (issue #78)", () => {

@@ -10,6 +10,8 @@ import { GET } from "../app/api/board/route";
 import { POST } from "../app/api/board/actions/route";
 import { legacyDatabase } from "./legacy-database";
 
+// A signed-in user; tests/auth.test.ts covers the session check itself.
+vi.mock("../app/server/auth", () => ({ requireUser: vi.fn(async () => ({ id: "user" })) }));
 vi.mock("../app/server/db", () => ({ getBoardRepository: vi.fn() }));
 
 let folder: string;
@@ -90,7 +92,7 @@ describe("top-level boards (issue #13)", () => {
     db.close();
     db = openDatabase(join(folder, "board.sqlite"), true);
     vi.mocked(getBoardRepository).mockReturnValue(boardRepository(db));
-    expect(await GET(new Request("http://localhost/api/board")).json()).toEqual({ revision: 1, columns: [], boards: [] });
+    expect(await (await GET(new Request("http://localhost/api/board"))).json()).toEqual({ revision: 1, columns: [], boards: [] });
     expect([count("boards"), count("columns"), count("cards")]).toEqual([0, 0, 0]);
     expect(() => boardRepository(db).assistantView()).toThrow("no longer exists");
 

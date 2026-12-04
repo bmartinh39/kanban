@@ -8,6 +8,8 @@ import { POST as saveActions } from "../app/api/board/actions/route";
 import { POST as askAssistant } from "../app/api/assistant/route";
 import * as providers from "../app/server/assistant/providers";
 
+// A signed-in user; tests/auth.test.ts covers the session check itself.
+vi.mock("../app/server/auth", () => ({ requireUser: vi.fn(async () => ({ id: "user" })) }));
 vi.mock("../app/server/db", () => ({ getBoardRepository: vi.fn() }));
 
 const encoder = new TextEncoder();

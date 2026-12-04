@@ -24,6 +24,7 @@ test("browser startup migrates its own database and leaves an inherited sentinel
     expect(server.reuseExistingServer).toBe(false);
     expect(server.env!.OPENAI_API_KEY).toBe("");
     expect(server.env!.OPENROUTER_API_KEY).toBe("");
+    expect(server.env!.DEV_AUTO_SIGN_IN).toBe("");
     // Execute the actual predev migration with the same environment as webServer.
     execFileSync(process.execPath, ["--experimental-strip-types", "scripts/database.ts", "migrate"], {
       cwd: process.cwd(),
