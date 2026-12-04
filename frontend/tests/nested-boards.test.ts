@@ -9,7 +9,8 @@ import { getBoardRepository } from "../app/server/db";
 import { GET } from "../app/api/board/route";
 import { POST } from "../app/api/board/actions/route";
 import { initialBoard } from "../app/board-state";
-import { legacyDatabase } from "./legacy-database";
+import { legacyDatabase, registerAdmin } from "./legacy-database";
+import { seededDatabase } from "./seeded-database";
 
 // A signed-in user; tests/auth.test.ts covers the session check itself.
 vi.mock("../app/server/auth", () => ({ requireUser: vi.fn(async () => ({ id: "user" })) }));
@@ -23,7 +24,7 @@ const add = (columnId: string, id: string) => ({ type: "add", columnId, card: { 
 
 // main: c1 owns b1 > list l1: n1 owns b2 > list l2: n2. Ends at revision 3.
 function nest() {
-  const repo = boardRepository(db);
+  const repo = boardRepository(db, "user");
   repo.mutate(0, [{ type: "create-board", cardId: "c1", boardId: "b1" }]);
   repo.mutate(1, [list("l1"), add("l1", "n1"), { type: "create-board", cardId: "n1", boardId: "b2" }], "b1");
   repo.mutate(2, [list("l2"), add("l2", "n2")], "b2");
@@ -32,8 +33,8 @@ function nest() {
 
 beforeEach(() => {
   folder = mkdtempSync(join(tmpdir(), "kanban-nested-"));
-  db = openDatabase(join(folder, "board.sqlite"), true);
-  vi.mocked(getBoardRepository).mockReturnValue(boardRepository(db));
+  db = seededDatabase(join(folder, "board.sqlite"));
+  vi.mocked(getBoardRepository).mockReturnValue(boardRepository(db, "user"));
 });
 afterEach(() => { if (db.open) db.close(); rmSync(folder, { recursive: true, force: true }); });
 
@@ -44,19 +45,20 @@ describe("nested boards (issue #76)", () => {
     legacyDatabase(path, 5, old => old.exec(`INSERT INTO board_state VALUES (1, 7);
       INSERT INTO columns (id, name, position, color, lane) VALUES ('todo', 'To do', 0, '#79bdf0', 1), ('later', 'Later', 1, '#c08cf0', 0);
       INSERT INTO cards (id, column_id, title, details, position, priority) VALUES ('x1', 'todo', 'First', 'Kept', 0, 'high'), ('x2', 'todo', 'Second', '', 1, NULL);`));
+    registerAdmin(path);
     db = openDatabase(path, true);
-    expect(boardRepository(db).read()).toEqual({ revision: 7, columns: [
+    expect(boardRepository(db, "user").read()).toEqual({ revision: 7, columns: [
       { id: "todo", name: "To do", color: "#79bdf0", lane: 1, cards: [{ id: "x1", title: "First", details: "Kept", priority: "high" }, { id: "x2", title: "Second", details: "" }] },
       { id: "later", name: "Later", color: "#c08cf0", lane: 0, cards: [] },
     ], path: [{ boardId: "main", title: "Project board" }], boards: [{ id: "main", title: "Project board" }] });
     expect(db.prepare("SELECT id, card_id FROM boards").all()).toEqual([{ id: "main", card_id: null }]);
     expect(db.prepare("SELECT DISTINCT board_id FROM columns").all()).toEqual([{ board_id: "main" }]);
     expect(db.pragma("foreign_key_check")).toEqual([]);
-    expect(db.pragma("user_version", { simple: true })).toBe(8);
+    expect(db.pragma("user_version", { simple: true })).toBe(9);
   });
 
   it("creates an empty board for a card, once, and reads it with its path", () => {
-    const repo = boardRepository(db);
+    const repo = boardRepository(db, "user");
     const saved = repo.mutate(0, [{ type: "create-board", cardId: "c1", boardId: "b1" }]);
     expect(saved.revision).toBe(1);
     expect(saved.columns[0].cards[0]).toEqual({ ...initialBoard[0].cards[0], boardId: "b1" });
@@ -102,7 +104,7 @@ describe("nested boards (issue #76)", () => {
 
     db.close(); rmSync(folder, { recursive: true, force: true });
     folder = mkdtempSync(join(tmpdir(), "kanban-nested-"));
-    db = openDatabase(join(folder, "board.sqlite"), true);
+    db = seededDatabase(join(folder, "board.sqlite"));
     nest().mutate(3, [{ type: "delete-list", columnId: "ideas" }]);
     expect([count("boards"), count("columns"), count("cards")]).toEqual([1, 4, 9]);
     expect(db.pragma("foreign_key_check")).toEqual([]);
@@ -170,7 +172,7 @@ describe("nested boards (issue #76)", () => {
   });
 
   it("creates a board and its lists in one batch from another board, and rejects unknown boards (issue #78)", () => {
-    const repo = boardRepository(db);
+    const repo = boardRepository(db, "user");
     const saved = repo.mutate(0, [
       { type: "create-board", cardId: "c2", boardId: "fresh" },
       { ...list("guests"), boardId: "fresh" },

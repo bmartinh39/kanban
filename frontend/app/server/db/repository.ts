@@ -1,7 +1,7 @@
 import type Database from "better-sqlite3";
-import { applyWorkspaceCommands, parseCommands, type BoardSnapshot, type TopLevelBoard, type Workspace } from "../../board-commands";
+import { applyWorkspaceCommands, InvalidCommand, parseCommands, type BoardSnapshot, type TopLevelBoard, type Workspace } from "../../board-commands";
 import type { AssistantWorkspace, OutlineBoard, OutlineColumn } from "../../assistant-commands";
-import type { Card, CardPriority, Column } from "../../board-state";
+import { initialBoard, type Card, type CardPriority, type Column } from "../../board-state";
 
 type CardRow = Omit<Card, "priority" | "boardId"> & { column_id: string; priority: CardPriority | null; board_id: string | null };
 /** A board and, for a nested board, the card that owns it and the board holding that card. */
@@ -16,18 +16,20 @@ export class BoardNotFound extends Error {
 }
 
 /**
- * Reads and saves one board at a time (issue #76). Every save is checked against, and bumps, the single
- * database-wide revision, so a save on any board makes other tabs reload. A save may change cards and lists on
- * any board and returns the board it names. Without an id, the first top-level board is used, if any (issue #13).
+ * Reads and saves one user's boards, one board at a time (issues #76, #92). Every save is checked against, and
+ * bumps, the user's revision, so a save on any of their boards makes their other tabs reload. A save may change
+ * cards and lists on any of their boards and returns the board it names. Without an id, the user's first top-level
+ * board is used, if any (issue #13). Another user's board is not found, like a deleted one.
  */
-export function boardRepository(db: Database.Database) {
+export function boardRepository(db: Database.Database, ownerId: string) {
   function boardId(id?: string): string {
     const row = (id === undefined
-      ? db.prepare("SELECT id FROM boards WHERE card_id IS NULL ORDER BY rowid LIMIT 1").get()
-      : db.prepare("SELECT id FROM boards WHERE id = ?").get(id)) as { id: string } | undefined;
+      ? db.prepare("SELECT id FROM boards WHERE card_id IS NULL AND owner_id = ? ORDER BY rowid LIMIT 1").get(ownerId)
+      : db.prepare("SELECT id FROM boards WHERE id = ? AND owner_id = ?").get(id, ownerId)) as { id: string } | undefined;
     if (!row) throw new BoardNotFound();
     return row.id;
   }
+  const revision = () => (db.prepare("SELECT revision FROM workspaces WHERE user_id = ?").get(ownerId) as { revision: number } | undefined)?.revision ?? 0;
   function columnsOf(id: string): Column[] {
     const columns = db.prepare("SELECT id, name, color, lane FROM columns WHERE board_id = ? ORDER BY position, id").all(id) as Omit<Column, "cards">[];
     const cards = db.prepare(`SELECT cards.id, column_id, cards.title, details, priority, boards.id AS board_id FROM cards
@@ -40,10 +42,9 @@ export function boardRepository(db: Database.Database) {
     }));
   }
   function read(id?: string): BoardSnapshot {
-    const { revision } = db.prepare("SELECT revision FROM board_state WHERE id = 1").get() as { revision: number };
-    const boards = db.prepare("SELECT id, title FROM boards WHERE card_id IS NULL ORDER BY rowid").all() as TopLevelBoard[];
+    const boards = db.prepare("SELECT id, title FROM boards WHERE card_id IS NULL AND owner_id = ? ORDER BY rowid").all(ownerId) as TopLevelBoard[];
     // Every top-level board may be deleted (issue #13); an empty workspace has no board to show.
-    if (id === undefined && !boards.length) return { revision, columns: [], boards };
+    if (id === undefined && !boards.length) return { revision: revision(), columns: [], boards };
     const current = boardId(id);
     const row = db.prepare(`SELECT boards.title, cards.id AS cardId, cards.title AS cardTitle, columns.board_id AS parentId FROM boards
       LEFT JOIN cards ON cards.id = boards.card_id LEFT JOIN columns ON columns.id = cards.column_id WHERE boards.id = ?`);
@@ -53,10 +54,10 @@ export function boardRepository(db: Database.Database) {
       path.unshift(board.cardId ? { boardId: at, title: board.cardTitle!, cardId: board.cardId } : { boardId: at, title: board.title! });
       at = board.parentId;
     }
-    return { revision, columns: columnsOf(current), path, boards };
+    return { revision: revision(), columns: columnsOf(current), path, boards };
   }
   function workspace(): Workspace {
-    const boards = db.prepare("SELECT id, card_id AS cardId, title FROM boards ORDER BY rowid").all() as { id: string; cardId: string | null; title: string | null }[];
+    const boards = db.prepare("SELECT id, card_id AS cardId, title FROM boards WHERE owner_id = ? ORDER BY rowid").all(ownerId) as { id: string; cardId: string | null; title: string | null }[];
     return new Map(boards.map(board => [board.id, { cardId: board.cardId, ...(board.title !== null && { title: board.title }), columns: columnsOf(board.id) }]));
   }
   function write(before: Workspace, after: Workspace) {
@@ -65,25 +66,26 @@ export function boardRepository(db: Database.Database) {
     const previous = new Map(cardsOf(before));
     const remaining = new Set(cardsOf(after).map(([id]) => id));
     const previousColumns = new Set([...before.values()].flatMap(board => board.columns.map(column => column.id)));
-    const insertBoard = db.prepare("INSERT INTO boards (id, card_id, title) VALUES (?, ?, ?)");
+    const insertBoard = db.prepare("INSERT INTO boards (id, card_id, title, owner_id) VALUES (?, ?, ?, ?)");
     const renameBoard = db.prepare("UPDATE boards SET title = ? WHERE id = ?");
     const insertColumn = db.prepare("INSERT INTO columns (id, board_id, name, color, lane, position) VALUES (?, ?, ?, ?, ?, ?)");
     const updateColumn = db.prepare("UPDATE columns SET name = ?, lane = ?, position = ? WHERE id = ?");
-    const upsert = db.prepare(`INSERT INTO cards (id, column_id, title, details, position, priority) VALUES (?, ?, ?, ?, ?, ?)
-      ON CONFLICT(id) DO UPDATE SET column_id = excluded.column_id, title = excluded.title,
-      details = excluded.details, position = excluded.position, priority = excluded.priority`);
+    // New ids are plain inserts, so an id already used in another workspace fails instead of taking its row.
+    const insertCard = db.prepare("INSERT INTO cards (id, column_id, title, details, position, priority) VALUES (?, ?, ?, ?, ?, ?)");
+    const updateCard = db.prepare("UPDATE cards SET column_id = ?, title = ?, details = ?, position = ?, priority = ? WHERE id = ?");
     // Boards are written in creation order, so a new board's card is saved before the board.
     for (const [id, board] of after) {
-      if (!before.has(id)) insertBoard.run(id, board.cardId, board.title ?? null);
+      if (!before.has(id)) insertBoard.run(id, board.cardId, board.title ?? null, ownerId);
       else if (board.title !== before.get(id)!.title) renameBoard.run(board.title, id);
       board.columns.forEach((column, index) => {
         if (!previousColumns.has(column.id)) insertColumn.run(column.id, id, column.name, column.color, column.lane, index);
         else updateColumn.run(column.name, column.lane, index, column.id);
         column.cards.forEach((card, position) => {
           const old = previous.get(card.id);
-          if (!old || old.columnId !== column.id || old.position !== position || old.title !== card.title ||
+          if (!old) insertCard.run(card.id, column.id, card.title, card.details, position, card.priority ?? null);
+          else if (old.columnId !== column.id || old.position !== position || old.title !== card.title ||
               old.details !== card.details || old.priority !== card.priority) {
-            upsert.run(card.id, column.id, card.title, card.details, position, card.priority ?? null);
+            updateCard.run(column.id, card.title, card.details, position, card.priority ?? null, card.id);
           }
         });
       });
@@ -99,15 +101,17 @@ export function boardRepository(db: Database.Database) {
     for (const id of before.keys()) if (!after.has(id)) removeBoard.run(id);
   }
   /**
-   * Every board's lists and card titles for the assistant (issue #78), in three small queries: no details,
+   * Every board's lists and card titles for the assistant (issue #78), the user's only (#92), in three small queries: no details,
    * priorities or colors, so asking the assistant does not load the whole workspace (see #80).
    */
   function outline(id?: string): AssistantWorkspace {
     const current = boardId(id);
-    const boards = db.prepare("SELECT id, card_id AS cardId, title FROM boards ORDER BY rowid").all() as { id: string; cardId: string | null; title: string | null }[];
-    const columns = db.prepare("SELECT id, board_id AS boardId, name, lane FROM columns ORDER BY position, id").all() as (Omit<OutlineColumn, "cards"> & { boardId: string })[];
-    const cards = db.prepare(`SELECT cards.id, cards.column_id AS columnId, cards.title, boards.id AS boardId FROM cards
-      LEFT JOIN boards ON boards.card_id = cards.id ORDER BY cards.position, cards.id`).all() as { id: string; columnId: string; title: string; boardId: string | null }[];
+    const boards = db.prepare("SELECT id, card_id AS cardId, title FROM boards WHERE owner_id = ? ORDER BY rowid").all(ownerId) as { id: string; cardId: string | null; title: string | null }[];
+    const columns = db.prepare(`SELECT columns.id, board_id AS boardId, name, lane FROM columns JOIN boards ON boards.id = columns.board_id
+      WHERE boards.owner_id = ? ORDER BY position, columns.id`).all(ownerId) as (Omit<OutlineColumn, "cards"> & { boardId: string })[];
+    const cards = db.prepare(`SELECT cards.id, cards.column_id AS columnId, cards.title, owned.id AS boardId FROM cards
+      JOIN columns ON columns.id = cards.column_id JOIN boards ON boards.id = columns.board_id
+      LEFT JOIN boards AS owned ON owned.card_id = cards.id WHERE boards.owner_id = ? ORDER BY cards.position, cards.id`).all(ownerId) as { id: string; columnId: string; title: string; boardId: string | null }[];
     const cardsOf = new Map<string, OutlineColumn["cards"]>();
     const homeOfCard = new Map<string, { boardId: string; title: string }>();
     const boardOfColumn = new Map(columns.map(column => [column.id, column.boardId]));
@@ -136,19 +140,39 @@ export function boardRepository(db: Database.Database) {
       const actions = parseCommands(value);
       return db.transaction(() => {
         if (id !== undefined) boardId(id);
-        const { revision } = db.prepare("SELECT revision FROM board_state WHERE id = 1").get() as { revision: number };
-        if (revision !== expectedRevision) throw new BoardConflict();
+        if (revision() !== expectedRevision) throw new BoardConflict();
         const before = workspace();
         // Without an id: the first top-level board, and after the batch whichever board is first then, so a
         // client deleting the board in view gets the next one back (issue #13).
         const current = id ?? [...before].find(([, board]) => board.cardId === null)?.[0] ?? "";
         const after = applyWorkspaceCommands(before, current, actions);
         if (JSON.stringify([...after]) === JSON.stringify([...before])) return read(id);
-        write(before, after);
-        db.prepare("UPDATE board_state SET revision = revision + 1 WHERE id = 1").run();
+        try { write(before, after); } catch (error) {
+          if (["SQLITE_CONSTRAINT_PRIMARYKEY", "SQLITE_CONSTRAINT_UNIQUE"].includes((error as { code?: string }).code!)) throw new InvalidCommand("An id in this request is already in use.");
+          throw error;
+        }
+        db.prepare("INSERT INTO workspaces (user_id, revision) VALUES (?, 1) ON CONFLICT (user_id) DO UPDATE SET revision = revision + 1").run(ownerId);
         // Throws, rolling the batch back, if the batch deleted the board it names.
         return read(id);
       }).immediate();
     },
   };
+}
+
+/**
+ * Gives a user the dummy "Project board" (issue #92): only the dev user gets it. New ids by default, so it never
+ * collides with another workspace; tests keep the dummy data's own ids.
+ */
+export function addDummyBoard(db: Database.Database, ownerId: string, idOf: (id: string) => string = () => crypto.randomUUID()) {
+  db.transaction(() => {
+    const board = idOf("main");
+    db.prepare("INSERT INTO boards (id, title, owner_id) VALUES (?, 'Project board', ?)").run(board, ownerId);
+    const column = db.prepare("INSERT INTO columns (id, board_id, name, color, lane, position) VALUES (?, ?, ?, ?, ?, ?)");
+    const card = db.prepare("INSERT INTO cards (id, column_id, title, details, position) VALUES (?, ?, ?, ?, ?)");
+    initialBoard.forEach((item, position) => {
+      const columnId = idOf(item.id);
+      column.run(columnId, board, item.name, item.color, item.lane, position);
+      item.cards.forEach((entry, order) => card.run(idOf(entry.id), columnId, entry.title, entry.details, order));
+    });
+  }).immediate();
 }

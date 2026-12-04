@@ -27,3 +27,18 @@ export function insertBoard(db: Database.Database, columns: { id: string; name: 
     item.cards.forEach((entry, index) => card.run(entry.id, item.id, entry.title, entry.details, index));
   });
 }
+
+/**
+ * Brings a legacy database to the last version before workspaces (8, issue #91) and registers the account "user" as
+ * an administrator, so the workspace migration (#92) gives it the existing boards.
+ */
+export function registerAdmin(path: string) {
+  const db = new Database(path);
+  try {
+    db.pragma("foreign_keys = ON");
+    for (const migration of migrations.slice(db.pragma("user_version", { simple: true }) as number, 8)) db.exec(migration);
+    const now = new Date().toISOString();
+    db.prepare(`INSERT INTO "user" (id, name, email, "emailVerified", "createdAt", "updatedAt", username, role) VALUES ('user', 'user', 'user@example.com', 0, ?, ?, 'user', 'admin')`).run(now, now);
+    db.pragma("user_version = 8");
+  } finally { db.close(); }
+}

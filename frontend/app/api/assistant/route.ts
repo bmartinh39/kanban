@@ -46,12 +46,13 @@ export async function POST(request: Request) {
   let board: Column[];
   let workspace: AssistantWorkspace;
   let revision: number;
+  let userId: string;
   try {
-    await requireUser(request);
+    userId = (await requireUser(request)).id;
     body = await readBody(request);
     if (!validRevision(body.revision) || !validMessages(body.messages)) throw new HttpError(400, "Send a valid revision and conversation.");
     // The board in view (issue #77); without `?board`, the default board.
-    const view = getBoardRepository().assistantView(boardParameter(request));
+    const view = getBoardRepository(userId).assistantView(boardParameter(request));
     const snapshot = view.snapshot;
     board = snapshot.columns;
     workspace = view.workspace;
@@ -63,7 +64,7 @@ export async function POST(request: Request) {
     // Model output is untrusted: check its shape again, whatever the provider did.
     const plan = parsePlan(await provider.generatePlan({ instructions, board, outline: modelOutline(workspace), messages: body.messages as ChatMessage[] }));
     // Inference never holds a transaction open. The later save checks this revision again.
-    if (getBoardRepository().read().revision !== revision) return boardError(new BoardConflict());
+    if (getBoardRepository(userId).read().revision !== revision) return boardError(new BoardConflict());
     try {
       prepareActions(workspace, plan);
     } catch (error) {

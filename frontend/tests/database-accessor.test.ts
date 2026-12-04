@@ -10,10 +10,10 @@ afterEach(() => { delete cache.kanbanDatabase; vi.clearAllMocks(); });
 
 it("reuses the connection but refreshes command handlers after a module reload", async () => {
   const original = await import("../app/server/db");
-  const first = original.getBoardRepository();
+  const first = original.getBoardRepository("user");
   vi.resetModules();
   const refreshed = await import("../app/server/db");
-  const next = refreshed.getBoardRepository();
+  const next = refreshed.getBoardRepository("user");
   expect(next).not.toBe(first);
   expect(next).toEqual(first);
   expect(openDatabase).toHaveBeenCalledTimes(1);

@@ -1,7 +1,6 @@
 import Database from "better-sqlite3";
 import { mkdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
-import { initialBoard } from "../../board-state.ts";
 
 // Numbered SQL migrations are kept together with the connection for startup and backups.
 export const migrations = [
@@ -61,6 +60,17 @@ export const migrations = [
    CREATE INDEX "session_userId_idx" ON "session" ("userId");
    CREATE INDEX "account_userId_idx" ON "account" ("userId");
    CREATE INDEX "verification_identifier_idx" ON "verification" ("identifier");`,
+  // Issue #92: a workspace per user. Every board has an owner, nested boards their top-level board's; deleting an
+  // account deletes its boards. Existing boards go to the first admin, with the saved revision, or wait unowned for
+  // npm run db:admin. A new database keeps no boards: the dummy board is only the dev user's. Each user has a save
+  // revision, 0 until their first save.
+  `ALTER TABLE boards ADD COLUMN owner_id TEXT REFERENCES "user" ("id") ON DELETE CASCADE;
+   DELETE FROM boards WHERE NOT EXISTS (SELECT 1 FROM board_state);
+   UPDATE boards SET owner_id = (SELECT id FROM "user" WHERE role = 'admin' ORDER BY "createdAt", rowid LIMIT 1);
+   CREATE INDEX boards_owner ON boards(owner_id);
+   CREATE TABLE workspaces (user_id TEXT PRIMARY KEY NOT NULL REFERENCES "user" ("id") ON DELETE CASCADE, revision INTEGER NOT NULL CHECK (revision >= 0));
+   INSERT INTO workspaces (user_id, revision) SELECT owner_id, (SELECT revision FROM board_state) FROM boards WHERE owner_id IS NOT NULL LIMIT 1;
+   DROP TABLE board_state;`,
 ];
 
 export function openDatabase(path = process.env.DATABASE_PATH || "./data/kanban.sqlite", migrate = false) {
@@ -79,18 +89,9 @@ export function openDatabase(path = process.env.DATABASE_PATH || "./data/kanban.
           db.exec(migrations[index]);
           db.pragma(`user_version = ${index + 1}`);
         }
-        if (!db.prepare("SELECT id FROM board_state WHERE id = 1").get()) {
-          const column = db.prepare("INSERT INTO columns (id, board_id, name, color, lane, position) VALUES (?, 'main', ?, ?, ?, ?)");
-          const card = db.prepare("INSERT INTO cards (id, column_id, title, details, position) VALUES (?, ?, ?, ?, ?)");
-          initialBoard.forEach((item, position) => {
-            column.run(item.id, item.name, item.color, item.lane, position);
-            item.cards.forEach((entry, order) => card.run(entry.id, item.id, entry.title, entry.details, order));
-          });
-          db.prepare("INSERT INTO board_state (id, revision) VALUES (1, 0)").run();
-        }
       }).immediate();
     }
-    if (db.pragma("user_version", { simple: true }) !== migrations.length || !db.prepare("SELECT id FROM board_state WHERE id = 1").get()) {
+    if (db.pragma("user_version", { simple: true }) !== migrations.length) {
       throw new Error("Database is not initialized. Run npm run db:migrate before starting the server.");
     }
     return db;

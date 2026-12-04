@@ -5,6 +5,7 @@ import { openDatabase } from "../app/server/db/connection";
 import { boardRepository } from "../app/server/db/repository";
 import { getAuth, requireAdmin, requireUser } from "../app/server/auth";
 import { devAutoSignIn, devUser } from "../app/server/dev-sign-in";
+import { initialBoard } from "../app/board-state";
 import { GET as readBoard } from "../app/api/board/route";
 import { POST as saveActions } from "../app/api/board/actions/route";
 import { POST as askAssistant } from "../app/api/assistant/route";
@@ -14,7 +15,7 @@ vi.mock("server-only", () => ({}));
 vi.mock("nodemailer", () => ({ default: { createTransport: vi.fn() } }));
 // One temporary database for the file: getAuth() keeps the first connection, like a server process.
 const db = openDatabase(":memory:", true);
-vi.mock("../app/server/db", () => ({ getDatabase: () => db, getBoardRepository: () => boardRepository(db) }));
+vi.mock("../app/server/db", () => ({ getDatabase: () => db, getBoardRepository: (userId: string) => boardRepository(db, userId) }));
 
 afterEach(() => { vi.unstubAllEnvs(); vi.restoreAllMocks(); });
 afterAll(() => db.close());
@@ -228,8 +229,15 @@ describe("development auto sign-in", () => {
     expect(first.username).toBe(devUser.username);
     expect(second.id).toBe(first.id);
     expect(db.prepare(`SELECT count(*) AS count FROM "user" WHERE username = ?`).get(devUser.username)).toEqual({ count: 1 });
+    // The dev user alone starts with the dummy board, under new ids (issue #92); other accounts start empty.
+    const boards = boardRepository(db, first.id).read();
+    expect(boards.boards.map(board => board.title)).toEqual(["Project board"]);
+    expect(boards.columns.map(({ name, cards }) => [name, cards.map(card => card.title)])).toEqual(initialBoard.map(({ name, cards }) => [name, cards.map(card => card.title)]));
+    expect(boards.columns.map(column => column.id)).not.toContain(initialBoard[0].id);
     expect((await signIn(devUser.username, devUser.password)).status).toBe(200);
     const person = await register();
-    expect((await requireUser(withCookie(person.cookie))).username).toBe(person.username);
+    const registered = await requireUser(withCookie(person.cookie));
+    expect(registered.username).toBe(person.username);
+    expect(boardRepository(db, registered.id).read()).toEqual({ revision: 0, columns: [], boards: [] });
   });
 });
