@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readBody, HttpError } from "../app/server/board-http";
 import { requestByteLimit, requestCharacterLimit } from "../app/limits";
-import { openDatabase } from "../app/server/db/connection";
+import { seededDatabase } from "./seeded-database";
 import { boardRepository } from "../app/server/db/repository";
 import { getBoardRepository } from "../app/server/db";
 import { POST as saveActions } from "../app/api/board/actions/route";
@@ -34,8 +34,8 @@ const status = (promise: Promise<unknown>) => promise.then(() => 200, (error: Ht
 // JSON whose UTF-8 encoding is exactly `bytes` long, padded with a string field.
 const jsonOfBytes = (bytes: number) => JSON.stringify({ revision: 0, pad: "x".repeat(bytes - '{"revision":0,"pad":""}'.length) });
 
-let db: ReturnType<typeof openDatabase>;
-beforeEach(() => { db = openDatabase(":memory:", true); vi.mocked(getBoardRepository).mockReturnValue(boardRepository(db)); });
+let db: ReturnType<typeof seededDatabase>;
+beforeEach(() => { db = seededDatabase(); vi.mocked(getBoardRepository).mockReturnValue(boardRepository(db, "user")); });
 afterEach(() => { db.close(); vi.restoreAllMocks(); });
 
 describe("request body byte limit (issue #19)", () => {
@@ -91,11 +91,11 @@ describe("request body byte limit (issue #19)", () => {
   });
 
   it("never mutates the board after a size rejection", async () => {
-    const before = boardRepository(db).read();
+    const before = boardRepository(db, "user").read();
     const prefix = encoder.encode('{"revision":0,"actions":[{"type":"rename","columnId":"ideas","name":"');
     const response = await saveActions(streamed([prefix, new Uint8Array(requestByteLimit).fill(0x61), encoder.encode('"}]}')]).request);
     expect(response.status).toBe(413);
-    expect(boardRepository(db).read()).toEqual(before);
+    expect(boardRepository(db, "user").read()).toEqual(before);
   });
 
   it("never calls the AI provider after a size rejection", async () => {

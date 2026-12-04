@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { openDatabase } from "../app/server/db/connection";
+import { seededDatabase } from "./seeded-database";
 import { boardRepository } from "../app/server/db/repository";
 import { getBoardRepository } from "../app/server/db";
 import { GET } from "../app/api/board/route";
@@ -9,8 +9,8 @@ import { POST } from "../app/api/board/actions/route";
 vi.mock("../app/server/auth", () => ({ requireUser: vi.fn(async () => ({ id: "user" })) }));
 vi.mock("../app/server/db", () => ({ getBoardRepository: vi.fn() }));
 const request = (body: unknown, headers = { origin: "http://localhost" }) => new Request("http://localhost/api/board/actions", { method: "POST", headers, body: JSON.stringify(body) });
-let db: ReturnType<typeof openDatabase>;
-beforeEach(() => { db = openDatabase(":memory:", true); vi.mocked(getBoardRepository).mockReturnValue(boardRepository(db)); });
+let db: ReturnType<typeof seededDatabase>;
+beforeEach(() => { db = seededDatabase(); vi.mocked(getBoardRepository).mockReturnValue(boardRepository(db, "user")); });
 afterEach(() => { db.close(); vi.restoreAllMocks(); });
 
 describe("board HTTP API", () => {

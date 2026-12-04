@@ -6,7 +6,8 @@ import Database from "better-sqlite3";
 import { openDatabase } from "../app/server/db/connection";
 import { boardRepository } from "../app/server/db/repository";
 import { initialBoard } from "../app/board-state";
-import { insertBoard, legacyDatabase } from "./legacy-database";
+import { insertBoard, legacyDatabase, registerAdmin } from "./legacy-database";
+import { seededDatabase } from "./seeded-database";
 
 /** How the seeded top-level board reads (issue #13). */
 const main = { path: [{ boardId: "main", title: "Project board" }], boards: [{ id: "main", title: "Project board" }] };
@@ -16,37 +17,38 @@ let db: Database.Database;
 function upgrade(version: number, seed: (old: Database.Database) => void, name = "old.sqlite") {
   db.close();
   legacyDatabase(join(folder, name), version, seed);
+  registerAdmin(join(folder, name));
   db = openDatabase(join(folder, name), true);
-  return boardRepository(db);
+  return boardRepository(db, "user");
 }
-beforeEach(() => { folder = mkdtempSync(join(tmpdir(), "kanban-db-")); db = openDatabase(join(folder, "board.sqlite"), true); });
+beforeEach(() => { folder = mkdtempSync(join(tmpdir(), "kanban-db-")); db = seededDatabase(join(folder, "board.sqlite")); });
 afterEach(() => { if (db.open) db.close(); rmSync(folder, { recursive: true, force: true }); });
 
 describe("SQLite persistence", () => {
   it("persists list deletion and contiguous positions, including an empty board without reseeding", () => {
-    const repo = boardRepository(db);
+    const repo = boardRepository(db, "user");
     const saved = repo.mutate(0, [{ type: "delete-list", columnId: "ideas" }, { type: "delete-list", columnId: "review" }]);
     expect(saved.columns).toEqual([initialBoard[1], initialBoard[2], initialBoard[4]]);
     expect(db.prepare("SELECT position FROM columns ORDER BY position").all()).toEqual([{ position: 0 }, { position: 1 }, { position: 2 }]);
     expect(db.prepare("SELECT COUNT(*) AS count FROM cards").get()).toEqual({ count: 7 });
     repo.mutate(1, saved.columns.map(column => ({ type: "delete-list", columnId: column.id })));
     db.close(); db = openDatabase(join(folder, "board.sqlite"), true);
-    expect(boardRepository(db).read()).toEqual({ revision: 2, columns: [], ...main });
-    expect(boardRepository(db).mutate(2, [{ type: "create-list", listId: "fresh", name: "Fresh", color: "#6fd6a8", lane: 0 }]).columns).toEqual([{ id: "fresh", name: "Fresh", color: "#6fd6a8", lane: 0, cards: [] }]);
+    expect(boardRepository(db, "user").read()).toEqual({ revision: 2, columns: [], ...main });
+    expect(boardRepository(db, "user").mutate(2, [{ type: "create-list", listId: "fresh", name: "Fresh", color: "#6fd6a8", lane: 0 }]).columns).toEqual([{ id: "fresh", name: "Fresh", color: "#6fd6a8", lane: 0, cards: [] }]);
   });
   it("can move a card out before deleting its old list in the same batch", () => {
-    const saved = boardRepository(db).mutate(0, [{ type: "move", cardId: "c1", columnId: "planned" }, { type: "delete-list", columnId: "ideas" }]);
+    const saved = boardRepository(db, "user").mutate(0, [{ type: "move", cardId: "c1", columnId: "planned" }, { type: "delete-list", columnId: "ideas" }]);
     expect(saved.columns[0].cards.at(-1)).toEqual(initialBoard[0].cards[0]);
     expect(saved.columns).toHaveLength(4);
     expect(db.pragma("foreign_key_check")).toEqual([]);
   });
   it("rolls back card removal when list deletion fails", () => {
     db.exec("CREATE TRIGGER fail_delete BEFORE DELETE ON columns BEGIN SELECT RAISE(ABORT, 'test delete failure'); END;");
-    expect(() => boardRepository(db).mutate(0, [{ type: "delete-list", columnId: "ideas" }])).toThrow("test delete failure");
-    expect(boardRepository(db).read()).toEqual({ columns: initialBoard, revision: 0, ...main });
+    expect(() => boardRepository(db, "user").mutate(0, [{ type: "delete-list", columnId: "ideas" }])).toThrow("test delete failure");
+    expect(boardRepository(db, "user").read()).toEqual({ columns: initialBoard, revision: 0, ...main });
   });
   it("keeps new lists, order, names and cards after reopening without reseeding", () => {
-    const saved = boardRepository(db).mutate(0, [
+    const saved = boardRepository(db, "user").mutate(0, [
       { type: "create-list", listId: "sixth", name: "  Released  ", color: "#6fd6a8", lane: 2 },
       { type: "create-list", listId: "seventh", name: "Empty", color: "#ecad0a", lane: 1 },
       { type: "rename", columnId: "sixth", name: "Shipped" },
@@ -55,7 +57,7 @@ describe("SQLite persistence", () => {
       { type: "move-list", columnId: "done", lane: 0, index: 0 },
     ]);
     db.close(); db = openDatabase(join(folder, "board.sqlite"), true);
-    expect(boardRepository(db).read()).toEqual(saved);
+    expect(boardRepository(db, "user").read()).toEqual(saved);
     expect(saved.columns.map(column => column.id)).toEqual(["done", "ideas", "planned", "progress", "review", "sixth", "seventh"]);
     expect(saved.columns.slice(5)).toEqual([
       { id: "sixth", name: "Shipped", color: "#6fd6a8", lane: 2, cards: [initialBoard[0].cards[0], { id: "new", title: "New", details: "Context" }] },
@@ -63,7 +65,7 @@ describe("SQLite persistence", () => {
     ]);
   });
   it("rejects duplicate list IDs and invalid later actions without partial list creation", () => {
-    const repo = boardRepository(db);
+    const repo = boardRepository(db, "user");
     for (const later of [
       { type: "create-list", listId: "new", name: "Duplicate", color: "#6fd6a8", lane: 0 },
       { type: "move", cardId: "missing", columnId: "new" },
@@ -72,18 +74,18 @@ describe("SQLite persistence", () => {
   });
   it("rolls back list insertion if a later SQL write fails", () => {
     db.exec("CREATE TRIGGER fail_update BEFORE UPDATE ON cards BEGIN SELECT RAISE(ABORT, 'test storage failure'); END;");
-    expect(() => boardRepository(db).mutate(0, [
+    expect(() => boardRepository(db, "user").mutate(0, [
       { type: "create-list", listId: "new", name: "New", color: "#6fd6a8", lane: 0 },
       { type: "move", cardId: "c1", columnId: "new" },
     ])).toThrow("test storage failure");
-    expect(boardRepository(db).read()).toEqual({ columns: initialBoard, revision: 0, ...main });
+    expect(boardRepository(db, "user").read()).toEqual({ columns: initialBoard, revision: 0, ...main });
   });
   it("initializes once with foreign keys, WAL, full sync, schema version, and dummy data", () => {
-    expect(boardRepository(db).read()).toEqual({ columns: initialBoard, revision: 0, ...main });
+    expect(boardRepository(db, "user").read()).toEqual({ columns: initialBoard, revision: 0, ...main });
     expect(db.pragma("journal_mode", { simple: true })).toBe("wal");
     expect(db.pragma("foreign_keys", { simple: true })).toBe(1);
     expect(db.pragma("synchronous", { simple: true })).toBe(2);
-    expect(db.pragma("user_version", { simple: true })).toBe(8);
+    expect(db.pragma("user_version", { simple: true })).toBe(9);
     expect(db.pragma("busy_timeout", { simple: true })).toBe(5000);
   });
   it("upgrades a saved board to support optional priorities without changing its revision or cards", () => {
@@ -136,7 +138,7 @@ describe("SQLite persistence", () => {
     expect(() => db.prepare("UPDATE columns SET lane = -1 WHERE id = 'ideas'").run()).toThrow("CHECK");
   });
   it("persists rename, creation, edits, ordering, cross-column insertion, and deletion on reopen", () => {
-    const repo = boardRepository(db);
+    const repo = boardRepository(db, "user");
     const result = repo.mutate(0, [
       { type: "rename", columnId: "ideas", name: "  Backlog  " },
       { type: "add", columnId: "ideas", card: { id: "new", title: " New card ", details: " Context " } },
@@ -146,7 +148,7 @@ describe("SQLite persistence", () => {
       { type: "delete", cardId: "c2" },
     ]);
     db.close(); db = openDatabase(join(folder, "board.sqlite"), true);
-    expect(boardRepository(db).read()).toEqual(result);
+    expect(boardRepository(db, "user").read()).toEqual(result);
     expect(result.revision).toBe(1);
     expect(result.columns[0].name).toBe("Backlog");
     expect(result.columns[0].cards.map(card => card.id)).toEqual(["c3", "c1"]);
@@ -154,31 +156,31 @@ describe("SQLite persistence", () => {
     expect(db.prepare("SELECT position FROM cards WHERE column_id = 'ideas' ORDER BY position").all()).toEqual([{ position: 0 }, { position: 1 }]);
   });
   it("does not reseed a deliberately empty board", () => {
-    const repo = boardRepository(db);
+    const repo = boardRepository(db, "user");
     repo.mutate(0, initialBoard.flatMap(column => column.cards.map(card => ({ type: "delete", cardId: card.id }))));
     db.close(); db = openDatabase(join(folder, "board.sqlite"), true);
-    expect(boardRepository(db).read().columns.flatMap(column => column.cards)).toHaveLength(0);
+    expect(boardRepository(db, "user").read().columns.flatMap(column => column.cards)).toHaveLength(0);
   });
   it("detects competing revisions across independent database connections", () => {
     const second = openDatabase(join(folder, "board.sqlite"));
     try {
-      const revision = boardRepository(second).read().revision;
-      boardRepository(db).mutate(revision, [{ type: "delete", cardId: "c1" }]);
-      expect(() => boardRepository(second).mutate(revision, [{ type: "delete", cardId: "c2" }])).toThrow("another tab");
-      expect(boardRepository(second).read().columns[0].cards.map(card => card.id)).toEqual(["c2", "c3"]);
+      const revision = boardRepository(second, "user").read().revision;
+      boardRepository(db, "user").mutate(revision, [{ type: "delete", cardId: "c1" }]);
+      expect(() => boardRepository(second, "user").mutate(revision, [{ type: "delete", cardId: "c2" }])).toThrow("another tab");
+      expect(boardRepository(second, "user").read().columns[0].cards.map(card => card.id)).toEqual(["c2", "c3"]);
     } finally { second.close(); }
   });
   it("rolls back a whole SQL batch if a later write fails", () => {
     db.exec("CREATE TRIGGER fail_update BEFORE UPDATE ON cards BEGIN SELECT RAISE(ABORT, 'test storage failure'); END;");
-    expect(() => boardRepository(db).mutate(0, [{ type: "rename", columnId: "ideas", name: "Changed" }, { type: "edit", cardId: "c1", details: "Changed" }])).toThrow("test storage failure");
-    expect(boardRepository(db).read()).toEqual({ columns: initialBoard, revision: 0, ...main });
+    expect(() => boardRepository(db, "user").mutate(0, [{ type: "rename", columnId: "ideas", name: "Changed" }, { type: "edit", cardId: "c1", details: "Changed" }])).toThrow("test storage failure");
+    expect(boardRepository(db, "user").read()).toEqual({ columns: initialBoard, revision: 0, ...main });
   });
   it("invalid later targets leave earlier valid actions unchanged", () => {
-    expect(() => boardRepository(db).mutate(0, [{ type: "delete", cardId: "c1" }, { type: "edit", cardId: "c1", title: "Gone" }])).toThrow("no longer exists");
-    expect(boardRepository(db).read()).toEqual({ columns: initialBoard, revision: 0, ...main });
+    expect(() => boardRepository(db, "user").mutate(0, [{ type: "delete", cardId: "c1" }, { type: "edit", cardId: "c1", title: "Gone" }])).toThrow("no longer exists");
+    expect(boardRepository(db, "user").read()).toEqual({ columns: initialBoard, revision: 0, ...main });
   });
   it("does not increment revision on empty or unchanged operations", () => {
-    const repo = boardRepository(db);
+    const repo = boardRepository(db, "user");
     expect(repo.mutate(0, []).revision).toBe(0);
     expect(repo.mutate(0, [{ type: "move", cardId: "c1", columnId: "ideas", index: 0 }]).revision).toBe(0);
   });
@@ -188,17 +190,17 @@ describe("SQLite persistence", () => {
     expect(() => db.prepare("UPDATE columns SET position = -1 WHERE id = 'ideas'").run()).toThrow("CHECK");
   });
   it("backs up a live WAL database and restores its exact content", async () => {
-    const repo = boardRepository(db);
+    const repo = boardRepository(db, "user");
     const saved = repo.mutate(0, [{ type: "edit", cardId: "c1", details: "Backed up" }]);
     const destination = join(folder, "backup.sqlite");
     await db.backup(destination);
     const restored = openDatabase(destination);
-    try { expect(boardRepository(restored).read()).toEqual(saved); expect(restored.pragma("integrity_check", { simple: true })).toBe("ok"); }
+    try { expect(boardRepository(restored, "user").read()).toEqual(saved); expect(restored.pragma("integrity_check", { simple: true })).toBe("ok"); }
     finally { restored.close(); }
   });
   it("refuses unmigrated and future schemas without damaging data", () => {
     expect(() => openDatabase(join(folder, "fresh.sqlite"))).toThrow("not initialized");
-    db.pragma("user_version = 9");
+    db.pragma("user_version = 10");
     expect(() => openDatabase(join(folder, "board.sqlite"), true)).toThrow("newer");
     expect(db.prepare("SELECT count(*) AS count FROM cards").get()).toEqual({ count: 12 });
   });

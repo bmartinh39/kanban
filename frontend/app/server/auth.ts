@@ -4,6 +4,7 @@ import type Database from "better-sqlite3";
 import nodemailer from "nodemailer";
 import { HttpError } from "./board-http";
 import { getDatabase } from "./db";
+import { addDummyBoard } from "./db/repository";
 import { devAutoSignIn, devUser } from "./dev-sign-in";
 
 const day = 24 * 60 * 60;
@@ -69,7 +70,10 @@ async function signedInDevUser(instance: Auth) {
   const context = await instance.$context;
   const found = await context.internalAdapter.findUserByEmail(devUser.email);
   if (found) return found.user as User;
-  return (await instance.api.signUpEmail({ body: devUser })).user as User;
+  const { user } = await instance.api.signUpEmail({ body: devUser });
+  // Unlike every other new account, the dev user starts with the dummy board (issue #92).
+  addDummyBoard(getDatabase(), user.id);
+  return user as User;
 }
 
 export async function currentUser(request: Request, instance = getAuth()): Promise<User | null> {

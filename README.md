@@ -1,6 +1,6 @@
 # Forma Kanban
 
-A Next.js Kanban app starting with one board of five renameable lists, several top-level boards, nested boards, list/card creation and deletion, pointer/keyboard sorting, and an AI assistant. Lists wrap into rows with vertical page scrolling. The shared board persists in SQLite; chat resets on reload.
+A Next.js Kanban app with accounts, several top-level boards per user, nested boards, list/card creation and deletion, pointer/keyboard sorting, and an AI assistant. Lists wrap into rows with vertical page scrolling. Boards persist in SQLite; chat resets on reload.
 
 Requires Node.js 24.11+ and npm.
 
@@ -10,7 +10,7 @@ npm ci
 npm run dev
 ```
 
-Open http://localhost:3000. The board and assistant need a signed-in account (the sign-in screens come in #93). For local testing, set `DEV_AUTO_SIGN_IN=1` in `frontend/.env.local`: requests without a session then act as the dev user (username `dev`, password `dev-password`), created on first use. A production server refuses to start with it. Changes save automatically. Conflicting saves reload the latest board for review; other tabs refresh on reload.
+Open http://localhost:3000. The board and assistant need a signed-in account (the sign-in screens come in #93). For local testing, set `DEV_AUTO_SIGN_IN=1` in `frontend/.env.local`: requests without a session then act as the dev user (username `dev`, password `dev-password`), created on first use with a dummy "Project board". A production server refuses to start with it. Changes save automatically. Conflicting saves reload the latest board for review; other tabs refresh on reload.
 
 - Cards: add one with a title, optional details, and an optional priority (Low, Medium, High, Urgent). Click the title or details to edit in place; Enter in the title, Ctrl/Cmd+Enter in the details, or clicking away saves, and Escape cancels. The bar along the top sets priority; its right corner deletes the card after confirmation.
 - Moving cards: drag from the free space around a card's text, or press and hold anywhere on it on touch screens. With a card focused, Space picks it up or drops it, Left/Right change columns, Up/Down choose a position, and Escape cancels.
@@ -19,7 +19,7 @@ Open http://localhost:3000. The board and assistant need a signed-in account (th
 - Nested boards: "+ Board" along the bottom of a card gives it its own empty board and opens it; "Board" with the arrow opens it later. The board's title is the card's title, editable from either. The breadcrumb (a back link on phones) and the browser's Back button return; each board has its own `/?board=<id>` link. Deleting a card or list deletes the boards inside it, after confirmation.
 - Boards: the top bar's Boards menu lists every top-level board, opens one, creates a new empty board, or deletes one with everything inside it after confirmation. A top-level board's title is edited in place. Deleting every board leaves an empty workspace with a New board button; `/` opens the first board.
 
-`npm run dev` and `npm start` run migrations and seed dummy data once. `DATABASE_PATH` defaults to `./data/kanban.sqlite`. An empty saved board or workspace is never reseeded. Keep database files out of Git.
+`npm run dev` and `npm start` run migrations. `DATABASE_PATH` defaults to `./data/kanban.sqlite`. Each account sees and saves only its own boards; a new account starts with an empty workspace, which is never seeded. Boards from before accounts belong to the first administrator; if there is none yet, `npm run db:admin` hands them to the account it promotes. Keep database files out of Git.
 
 Accounts use [Better Auth](https://www.better-auth.com) on the same SQLite database: username, email and password, sessions in an httpOnly cookie (30 days with "remember me"), password reset by email, and roles `user` and `admin`. Make a registered account an administrator with `npm run db:admin -- <username>`. Reset emails go through any SMTP provider set in `SMTP_URL` and `EMAIL_FROM`; without `SMTP_URL`, development writes reset links to the server log. Production needs `BETTER_AUTH_SECRET` (32+ random characters) and `BETTER_AUTH_URL` (the public address); cookies are then Secure, so serve it over HTTPS. Sign-in, register and reset attempts are limited per client address.
 
