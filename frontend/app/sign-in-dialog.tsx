@@ -1,11 +1,13 @@
 "use client";
 
 import { useEffect, useEffectEvent, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { X } from "lucide-react";
 import { authClient, fetchAccount, type Account } from "./account";
 
 /**
- * The account screens approved in #90 (design 1A): one modal over the page, a bottom sheet on phones. It cannot be
- * dismissed; signing in closes it. Sign-in and reset never say whether an account exists; registering does.
+ * The account screens approved in #90 (design 1A): one modal over the page, a bottom sheet on phones. Signed out it
+ * cannot be dismissed; signing in closes it. A guest (issue #94) opens it from the board to register or sign in,
+ * keeping their boards, and can close it. Sign-in and reset never say whether an account exists; registering does.
  */
 export type AuthScreen = "sign-in" | "register" | "forgot" | "sent" | "new-password" | "invalid-link" | "expired";
 
@@ -27,7 +29,15 @@ async function attempt(run: (fetchOptions: Options) => Promise<{ error: Omit<Aut
 /** Opening, or moving to another screen (not by its tab), puts focus on its first field or action. */
 const focusFirstField = (dialog: HTMLDialogElement) => dialog.querySelector<HTMLElement>(".auth-body input, .auth-body .primary-button")?.focus();
 
-export function SignInDialog({ initial, resetToken, onSignedIn }: { initial: AuthScreen; resetToken?: string; onSignedIn: (account: Account) => void }) {
+export function SignInDialog({ initial, resetToken, guest = false, onSignedIn, onClose }: {
+  initial: AuthScreen;
+  resetToken?: string;
+  /** Opened by a guest, whose boards come along. */
+  guest?: boolean;
+  onSignedIn: (account: Account) => void;
+  /** Makes the dialog closable. */
+  onClose?: () => void;
+}) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [screen, setScreen] = useState(initial);
   const [email, setEmail] = useState("");
@@ -51,12 +61,13 @@ export function SignInDialog({ initial, resetToken, onSignedIn }: { initial: Aut
     return null;
   }
   const tabs = screen === "sign-in" || screen === "register";
-  return <dialog ref={dialog} className="auth-dialog" aria-labelledby="auth-title" onCancel={event => event.preventDefault()}>
+  return <dialog ref={dialog} className="auth-dialog" aria-labelledby="auth-title" onCancel={event => { event.preventDefault(); onClose?.(); }}>
     <span className="auth-handle" aria-hidden="true" />
+    {onClose && <button type="button" className="icon-button dialog-close" aria-label="Close" onClick={onClose}><X size={20} aria-hidden="true" /></button>}
     <div className="brand auth-brand" aria-hidden="true">
       <span className="brand-mark"><span /><span /><span /><span /></span>forma<span className="brand-period">.</span>
     </div>
-    {tabs && <Heading title={screen === "sign-in" ? "Welcome back" : "Create your account"}>{screen === "sign-in" && "Sign in to see your boards."}</Heading>}
+    {tabs && <Heading title={screen === "sign-in" ? "Welcome back" : "Create your account"}>{screen === "sign-in" && (guest ? "Your demo boards come with you." : "Sign in to see your boards.")}</Heading>}
     {tabs && <div role="tablist" aria-label="Account" className="auth-tabs">
       {(["sign-in", "register"] as const).map(tab => <button key={tab} type="button" role="tab" id={`auth-tab-${tab}`} aria-controls="auth-panel"
         aria-selected={screen === tab} tabIndex={screen === tab ? 0 : -1} onClick={() => setScreen(tab)}
@@ -71,7 +82,7 @@ export function SignInDialog({ initial, resetToken, onSignedIn }: { initial: Aut
     </div>}
     <div className="auth-body" {...(tabs && { role: "tabpanel", id: "auth-panel", "aria-labelledby": `auth-tab-${screen}` })}>
       {screen === "sign-in" && <SignIn onForgot={() => go("forgot")} onSignedIn={signedIn} />}
-      {screen === "register" && <Register onSignIn={() => go("sign-in")} onForgot={() => go("forgot")} onSignedIn={signedIn} />}
+      {screen === "register" && <Register guest={guest} onSignIn={() => go("sign-in")} onForgot={() => go("forgot")} onSignedIn={signedIn} />}
       {screen === "forgot" && <Forgot email={email} onBack={() => go("sign-in")} onSent={sent => { setEmail(sent); go("sent"); }} />}
       {screen === "sent" && <Notice title="Check your email" action="Back to sign in" onAction={() => go("sign-in")}>
         If an account uses <strong>{email}</strong>, a link is on its way. It works once, for 1 hour.
@@ -84,7 +95,28 @@ export function SignInDialog({ initial, resetToken, onSignedIn }: { initial: Aut
         Your session ended. Everything saved before now is safe. Sign in again to keep working; a change that had not saved yet needs doing again.
       </Notice>}
     </div>
+    {screen === "sign-in" && !guest && <Demo onSignedIn={signedIn} />}
   </dialog>;
+}
+
+/** "Try the demo" (issue #94): a guest account with an empty workspace, deleted after 30 days without a visit. */
+function Demo({ onSignedIn }: { onSignedIn: () => Promise<string | null> }) {
+  const [error, setError] = useState<ReactNode>(null);
+  const [busy, setBusy] = useState(false);
+  async function start() {
+    setBusy(true);
+    const failed = await attempt(fetchOptions => authClient.signIn.anonymous({ fetchOptions }));
+    if (!failed) setError(await onSignedIn());
+    else if (failed.status === 429) setError(`Too many demos from this address. Try again in ${minutes(failed.retryAfter || 60 * 60)} minutes, or create an account.`);
+    else setError(failed.status === 503 ? "The demo is full right now. Create an account instead." : unreachable);
+    setBusy(false);
+  }
+  return <div className="auth-demo">
+    <p className="auth-divider" aria-hidden="true">or</p>
+    {error && <Alert>{error}</Alert>}
+    <button type="button" className="auth-demo-button" disabled={busy} onClick={() => void start()}>Try the demo without an account</button>
+    <p className="auth-note">Demo boards are deleted after 30 days without a visit.</p>
+  </div>;
 }
 
 function Heading({ title, children }: { title: string; children?: ReactNode }) {
@@ -158,7 +190,7 @@ function SignIn({ onForgot, onSignedIn }: { onForgot: () => void; onSignedIn: ()
   </form>;
 }
 
-function Register({ onSignIn, onForgot, onSignedIn }: { onSignIn: () => void; onForgot: () => void; onSignedIn: () => Promise<string | null> }) {
+function Register({ guest, onSignIn, onForgot, onSignedIn }: { guest: boolean; onSignIn: () => void; onForgot: () => void; onSignedIn: () => Promise<string | null> }) {
   const [error, setError] = useState<ReactNode>(null);
   const [field, setField] = useState<{ username?: string; email?: boolean }>({});
   const [busy, setBusy] = useState(false);
@@ -205,6 +237,7 @@ function Register({ onSignIn, onForgot, onSignedIn }: { onSignIn: () => void; on
     </div>
     {error && <Alert>{error}</Alert>}
     <button type="submit" className="primary-button auth-submit" disabled={busy || locked}>Create account</button>
+    {guest && <p className="auth-note auth-centered">Using the demo? Your boards come with you.</p>}
   </form>;
 }
 

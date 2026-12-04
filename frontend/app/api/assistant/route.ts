@@ -48,7 +48,10 @@ export async function POST(request: Request) {
   let revision: number;
   let userId: string;
   try {
-    userId = (await requireUser(request)).id;
+    const user = await requireUser(request);
+    // Guests cannot use the assistant (issue #94), whatever the page shows.
+    if (user.isAnonymous) throw new HttpError(403, "Create an account to use the assistant.");
+    userId = user.id;
     body = await readBody(request);
     if (!validRevision(body.revision) || !validMessages(body.messages)) throw new HttpError(400, "Send a valid revision and conversation.");
     // The board in view (issue #77); without `?board`, the default board.

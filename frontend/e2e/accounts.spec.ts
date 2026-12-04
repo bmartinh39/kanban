@@ -195,3 +195,55 @@ test("the sign-in dialog is a bottom sheet on phones and a centered modal elsewh
     expect(Math.round(box.width)).toBe(viewport.width);
   } else expect(Math.abs(box.x + box.width / 2 - viewport.width / 2)).toBeLessThan(2);
 });
+
+// Guests (issue #94): a demo without registering, whose boards come along when they register or sign in.
+async function startDemo(page: Page) {
+  await page.goto("/");
+  await signInDialog(page).getByRole("button", { name: "Try the demo without an account" }).click();
+  await expect(page.getByRole("heading", { name: "No boards yet" })).toBeVisible();
+  await page.locator(".empty-board").getByRole("button", { name: "New board" }).click();
+  await page.getByLabel(/Board name/).fill("Demo trip");
+  await page.getByRole("button", { name: "Create board", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Demo trip", level: 1 })).toBeVisible();
+}
+
+test("a guest tries the demo without the assistant, then registers and keeps their boards", async ({ page, person }, info) => {
+  await startDemo(page);
+  await expect(page.getByRole("button", { name: "Account: Guest" })).toBeVisible();
+  await expect(page.locator(".guest-banner")).toContainText("30 days without a visit");
+  const mobile = info.project.name === "mobile";
+  if (mobile) await page.getByRole("button", { name: "AI Assistant" }).click();
+  const assistant = page.locator("#board-assistant");
+  await expect(assistant).toContainText("Create an account to use the assistant");
+  await expect(assistant.getByLabel("What would you like to change?")).toHaveCount(0);
+  await assistant.getByRole("button", { name: "Create account" }).click();
+  const dialog = page.getByRole("dialog", { name: "Create your account" });
+  await expect(dialog).toContainText("Using the demo? Your boards come with you.");
+  await expect(dialog.getByRole("button", { name: "Try the demo without an account" })).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Close" }).click();
+  await expect(dialog).toBeHidden();
+  if (mobile) await page.getByRole("button", { name: "AI Assistant" }).click();
+  await assistant.getByRole("button", { name: "Create account" }).click();
+  const username = `g${person.username}`;
+  await dialog.getByLabel("Username").fill(username);
+  await dialog.getByLabel("Email").fill(`g${person.email}`);
+  await dialog.getByLabel("Password").fill("long-enough");
+  await dialog.getByRole("button", { name: "Create account" }).last().click();
+  await expect(page.getByRole("button", { name: `Account: ${username}` })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Demo trip", level: 1 })).toBeVisible();
+  await expect(page.locator(".guest-banner")).toHaveCount(0);
+  if (mobile) await page.getByRole("button", { name: "AI Assistant" }).click();
+  await expect(assistant.getByLabel("What would you like to change?")).toBeVisible();
+});
+
+test("a guest signing in to an existing account brings their demo boards along", async ({ page, person }) => {
+  await startDemo(page);
+  await page.getByRole("button", { name: "Account: Guest" }).click();
+  await page.getByRole("dialog", { name: "Guest" }).getByRole("button", { name: "Sign in" }).click();
+  await expect(signInDialog(page)).toContainText("Your demo boards come with you.");
+  await signIn(page, person.username, person.password);
+  await expect(page.getByRole("button", { name: `Account: ${person.username}` })).toBeVisible();
+  await page.getByRole("button", { name: "Boards" }).click();
+  const boards = page.getByRole("dialog", { name: "Boards" });
+  await expect(boards.getByRole("link")).toHaveText(["Launch plan", "Demo trip"]);
+});

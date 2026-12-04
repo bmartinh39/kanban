@@ -10,6 +10,8 @@ import { GET as readBoard } from "../app/api/board/route";
 import { POST as saveActions } from "../app/api/board/actions/route";
 import { POST as askAssistant } from "../app/api/assistant/route";
 import { POST as authPost } from "../app/api/auth/[...all]/route";
+import { deleteExpiredGuests } from "../app/server/guests";
+import { guestLimit } from "../app/server/auth";
 import { GET as readAccount } from "../app/api/account/route";
 import { GET as readResetLink } from "../app/api/account/reset/route";
 
@@ -185,7 +187,7 @@ describe("password reset", () => {
   it("tells the page who is signed in, and 401 when nobody is (issue #93)", async () => {
     const person = await register();
     const response = await readAccount(withCookie(person.cookie, "http://localhost/api/account"));
-    expect(await response.json()).toEqual({ id: expect.any(String), username: person.username, email: person.email });
+    expect(await response.json()).toEqual({ id: expect.any(String), username: person.username, email: person.email, guest: false });
     expect((await readAccount(withCookie("", "http://localhost/api/account"))).status).toBe(401);
   });
 
@@ -223,6 +225,101 @@ describe("password reset", () => {
     await auth("/request-password-reset", { email: person.email });
     await vi.waitFor(() => expect(error).toHaveBeenCalledWith("Password reset email not sent: SMTP_URL is not set."));
     expect(info).not.toHaveBeenCalled();
+  });
+});
+
+describe("guest demo (issue #94)", () => {
+  const save = (cookie: string, actions: unknown[], revision = 0) => saveActions(new Request("http://localhost/api/board/actions",
+    { method: "POST", headers: { cookie, origin: "http://localhost" }, body: JSON.stringify({ revision, actions }) }));
+  const me = async (cookie: string) => (await readAccount(withCookie(cookie, "http://localhost/api/account"))).json();
+  const boardsOf = (cookie: string) => readBoard(withCookie(cookie)).then(response => response.json());
+  async function guest(ip = nextAddress()) {
+    const response = await auth("/sign-in/anonymous", {}, { ip });
+    expect(response.status).toBe(200);
+    return cookieOf(response);
+  }
+
+  it("starts a guest with an empty workspace, and keeps guests away from the assistant on the server", async () => {
+    const cookie = await guest();
+    expect(await me(cookie)).toMatchObject({ username: null, guest: true });
+    expect(await boardsOf(cookie)).toEqual({ revision: 0, columns: [], boards: [] });
+    expect((await save(cookie, [{ type: "add-board", boardId: "guest-board", title: "Trip" }])).status).toBe(200);
+    const ask = await askAssistant(new Request("http://localhost/api/assistant", { method: "POST", headers: { cookie, origin: "http://localhost" },
+      body: JSON.stringify({ revision: 1, messages: [{ role: "user", content: "Add a card" }] }) }));
+    expect([ask.status, await ask.json()]).toEqual([403, { error: "Create an account to use the assistant." }]);
+    // A guest cannot start a second demo on top of the first.
+    expect((await auth("/sign-in/anonymous", {}, { cookie })).status).toBe(400);
+  });
+
+  it("keeps the guest's boards on registering or signing in, and deletes the guest", async () => {
+    const first = await guest();
+    expect((await save(first, [{ type: "add-board", boardId: "kept-1", title: "Kept" }])).status).toBe(200);
+    const guestId = (await me(first)).id;
+    const name = `keeper${++accounts}`;
+    const registered = await auth("/sign-up/email", { name, username: name, email: `${name}@example.com`, password: "correct horse" }, { cookie: first });
+    expect(registered.status).toBe(200);
+    const account = cookieOf(registered);
+    expect(await me(account)).toMatchObject({ username: name, guest: false });
+    expect(await boardsOf(account)).toMatchObject({ revision: 1, boards: [{ id: "kept-1", title: "Kept" }] });
+    expect(db.prepare(`SELECT count(*) AS count FROM "user" WHERE id = ?`).get(guestId)).toEqual({ count: 0 });
+
+    const second = await guest();
+    expect((await save(second, [{ type: "add-board", boardId: "kept-2", title: "Also kept" }])).status).toBe(200);
+    expect((await auth("/sign-in/username", { username: name, password: "correct horse" }, { cookie: second })).status).toBe(200);
+    expect((await boardsOf(account)).boards).toEqual([{ id: "kept-1", title: "Kept" }, { id: "kept-2", title: "Also kept" }]);
+  });
+
+  it("signs in from a browser still holding a dead session's cookie", async () => {
+    const person = await register();
+    db.prepare(`DELETE FROM session WHERE "userId" = (SELECT id FROM "user" WHERE username = ?)`).run(person.username);
+    const response = await auth("/sign-in/username", { username: person.username, password: person.password }, { cookie: person.cookie });
+    expect(response.status).toBe(200);
+    expect((await requireUser(withCookie(cookieOf(response)))).username).toBe(person.username);
+  });
+
+  it("limits new guests per address and in all", async () => {
+    const ip = nextAddress();
+    for (let count = 0; count < 5; count++) await guest(ip);
+    expect((await auth("/sign-in/anonymous", {}, { ip })).status).toBe(429);
+    const now = new Date().toISOString();
+    const { count } = db.prepare(`SELECT count(*) AS count FROM "user" WHERE "isAnonymous" = 1`).get() as { count: number };
+    const insert = db.prepare(`INSERT INTO "user" (id, name, email, "emailVerified", "createdAt", "updatedAt", "isAnonymous") VALUES (?, 'Anonymous', ?, 0, ?, ?, 1)`);
+    db.transaction(() => { for (let index = count; index < guestLimit; index++) insert.run(`filler-${index}`, `filler-${index}@example.com`, now, now); })();
+    try {
+      const full = await auth("/sign-in/anonymous", {});
+      expect([full.status, (await full.json()).message]).toEqual([503, "The demo is full right now. Create an account instead."]);
+    } finally { db.prepare(`DELETE FROM "user" WHERE id LIKE 'filler-%'`).run(); }
+  });
+
+  it("deletes only guests without a live session, with their boards, after 30 days without a visit", async () => {
+    const stale = await guest();
+    const live = await guest();
+    const staleId = (await me(stale)).id;
+    expect((await save(stale, [{ type: "add-board", boardId: "stale-board", title: "Old" }])).status).toBe(200);
+    const person = await register();
+    // Sessions expire 30 days after the last visit; this one was last renewed 31 days ago.
+    const { expiresAt } = db.prepare(`SELECT "expiresAt" FROM session WHERE "userId" = ?`).get(staleId) as { expiresAt: string };
+    expect(expiresAt).toMatch(/^\d{4}-\d\d-\d\dT.*Z$/);
+    db.prepare(`UPDATE session SET "expiresAt" = ? WHERE "userId" = ?`).run(new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString(), staleId);
+    db.prepare(`DELETE FROM session WHERE "userId" = (SELECT id FROM "user" WHERE username = ?)`).run(person.username);
+    expect(deleteExpiredGuests(db)).toBeGreaterThanOrEqual(1);
+    expect(db.prepare(`SELECT count(*) AS count FROM "user" WHERE id = ?`).get(staleId)).toEqual({ count: 0 });
+    expect(db.prepare(`SELECT count(*) AS count FROM boards WHERE id = 'stale-board'`).get()).toEqual({ count: 0 });
+    expect(await me(live)).toMatchObject({ guest: true });
+    expect(db.prepare(`SELECT count(*) AS count FROM "user" WHERE username = ?`).get(person.username)).toEqual({ count: 1 });
+  });
+
+  it("renews the session cookie on a visit a day after the last renewal", async () => {
+    const cookie = await guest();
+    const id = (await me(cookie)).id;
+    const response = await readAccount(withCookie(cookie, "http://localhost/api/account"));
+    expect(response.headers.getSetCookie()).toEqual([]);
+    const old = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000);
+    db.prepare(`UPDATE session SET "updatedAt" = ?, "expiresAt" = ? WHERE "userId" = ?`).run(old.toISOString(), new Date(old.getTime() + 30 * 24 * 60 * 60 * 1000).toISOString(), id);
+    const renewed = await readAccount(withCookie(cookie, "http://localhost/api/account"));
+    expect(renewed.headers.getSetCookie().join(";")).toMatch(/session_token=.*Max-Age=2592000/);
+    const { expiresAt } = db.prepare(`SELECT "expiresAt" FROM session WHERE "userId" = ?`).get(id) as { expiresAt: string };
+    expect(Date.parse(expiresAt) - Date.now()).toBeGreaterThan(29 * 24 * 60 * 60 * 1000);
   });
 });
 

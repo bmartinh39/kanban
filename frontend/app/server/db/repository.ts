@@ -160,6 +160,17 @@ export function boardRepository(db: Database.Database, ownerId: string) {
 }
 
 /**
+ * Moves every board of one user to another (issue #94: a guest who registers keeps their boards), after the new
+ * owner's boards. The new owner's revision changes, so their open tabs reload.
+ */
+export function moveWorkspace(db: Database.Database, fromId: string, toId: string) {
+  db.transaction(() => {
+    if (!db.prepare("UPDATE boards SET owner_id = ? WHERE owner_id = ?").run(toId, fromId).changes) return;
+    db.prepare("INSERT INTO workspaces (user_id, revision) VALUES (?, 1) ON CONFLICT (user_id) DO UPDATE SET revision = revision + 1").run(toId);
+  }).immediate();
+}
+
+/**
  * Gives a user the dummy "Project board" (issue #92): only the dev user gets it. New ids by default, so it never
  * collides with another workspace; tests keep the dummy data's own ids.
  */

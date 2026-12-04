@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
-import { Bot, PanelRightClose, Send, X } from "lucide-react";
+import { Bot, LockKeyhole, PanelRightClose, Send, X } from "lucide-react";
 import { boundedHistory, isRecord, parsePlan, prepareActions, type AssistantPlan, type AssistantWorkspace, type ChatMessage, type DeletedList } from "./assistant-commands";
 import { chatMessageCharacterLimit } from "./limits";
 import { DeleteListDialog } from "./delete-list-dialog";
@@ -15,7 +15,7 @@ function subscribeToViewport(onChange: () => void) {
   return () => query.removeEventListener("change", onChange);
 }
 
-export function AssistantChat({ drawerOpen, onCloseDrawer, collapsed, onCollapse, boardId, revision, disabled, onRefresh, onApply }: { drawerOpen: boolean; onCloseDrawer: () => void; collapsed: boolean; onCollapse: () => void; /** The board in view; none is the default board. */ boardId?: string; revision: number; disabled: boolean; onRefresh: () => void; onApply: (workspace: AssistantWorkspace, plan: AssistantPlan, revision: number) => Promise<string> }) {
+export function AssistantChat({ drawerOpen, onCloseDrawer, collapsed, onCollapse, boardId, revision, disabled, onRefresh, onApply, onCreateAccount }: { drawerOpen: boolean; onCloseDrawer: () => void; collapsed: boolean; onCollapse: () => void; /** The board in view; none is the default board. */ boardId?: string; revision: number; disabled: boolean; onRefresh: () => void; onApply: (workspace: AssistantWorkspace, plan: AssistantPlan, revision: number) => Promise<string>; /** For a guest (issue #94), who cannot use the assistant: the panel invites them to register instead. */ onCreateAccount?: () => void }) {
   const mobile = useSyncExternalStore(subscribeToViewport, () => window.matchMedia(mobileViewport).matches, () => false);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [draft, setDraft] = useState("");
@@ -100,6 +100,12 @@ export function AssistantChat({ drawerOpen, onCloseDrawer, collapsed, onCollapse
         {mobile ? <button type="button" className="icon-button assistant-close" aria-label="Close assistant" onClick={onCloseDrawer}><X size={20} aria-hidden="true" /></button>
           : <button type="button" className="icon-button assistant-collapse" aria-label="Collapse assistant" aria-expanded={!collapsed} aria-controls="board-assistant" onClick={onCollapse}><PanelRightClose size={18} aria-hidden="true" /></button>}
       </header>
+      {onCreateAccount ? <div className="assistant-guest">
+        <span className="assistant-avatar" aria-hidden="true"><LockKeyhole size={24} /></span>
+        <p className="assistant-guest-title">Create an account to use the assistant</p>
+        <p>It creates, moves and organizes cards for you. Free with an account; your demo boards come with you.</p>
+        <button type="button" className="primary-button" onClick={onCreateAccount}>Create account</button>
+      </div> : <>
       <p className="assistant-context">Create, edit, or move cards. Create, rename, or delete lists. List deletion always asks for confirmation.</p>
       <div ref={log} className="assistant-log" role="log" aria-label="Assistant conversation" aria-live="polite">
         {!messages.length && <div className="assistant-welcome">Try asking the assistant to create a card in an existing list.</div>}
@@ -116,6 +122,7 @@ export function AssistantChat({ drawerOpen, onCloseDrawer, collapsed, onCollapse
         }} />
         <div><button className="primary-button" disabled={busy || disabled || !draft.trim()}>Send <Send size={14} /></button></div>
       </form>
+      </>}
   </>;
   const panelProps = { id: "board-assistant", className: "assistant-panel", "aria-label": "Board assistant" };
   return <>
