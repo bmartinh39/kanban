@@ -288,7 +288,7 @@ dialog .list-name-field input { margin-bottom: 0; padding-left: 32px; }
   .icon-button { width: 32px; height: 32px; }
   dialog { padding: 24px; }
 }
-.assistant-panel { position: fixed; z-index: 20; right: var(--gutter); top: calc(var(--header-height) + var(--workspace-gap)); bottom: var(--workspace-gap); width: var(--assistant-width); display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 8px 35px #0003; overflow: hidden; }
+.assistant-panel { position: fixed; z-index: 20; right: var(--gutter); top: calc(var(--header-height) + var(--banner-height, 0px) + var(--workspace-gap)); bottom: var(--workspace-gap); width: var(--assistant-width); display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 8px 35px #0003; overflow: hidden; }
 .assistant-toggle { display: none; gap: 7px; margin-left: auto; padding: 8px 10px; }
 .assistant-collapse { margin-left: auto; color: var(--muted); }
 .assistant-collapse:hover { color: var(--text); }
@@ -483,9 +483,43 @@ dialog .list-name-field input { margin-bottom: 0; padding-left: 32px; }
 .account-summary > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .account-summary h2 { margin: 0; font-size: 14px; font-weight: 700; overflow-wrap: anywhere; }
 .account-summary span:not(.account-initial) { font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
-.account-sign-out { min-height: 40px; border: 0; border-radius: 8px; background: transparent; color: var(--text); font-size: 13px; font-weight: 600; padding: 0 10px; display: flex; align-items: center; gap: 10px; }
-.account-sign-out:hover:not(:disabled) { background: var(--hover); }
-.account-sign-out svg { color: var(--muted); }
+.account-action { min-height: 40px; border: 0; border-radius: 8px; background: transparent; color: var(--text); font-size: 13px; font-weight: 600; padding: 0 10px; display: flex; align-items: center; gap: 10px; }
+.account-action:hover:not(:disabled) { background: var(--hover); }
+.account-action svg { color: var(--muted); }
+/* Guests (issue #94): a banner under the top bar about the 30-day deletion, one line on desktop. */
+.guest-create { min-height: 40px; margin-left: 10px; font-size: 13px; padding: 0 14px; }
+.account-toggle.is-guest { color: var(--muted); border-color: #424b59; padding-right: 12px; }
+.account-guest { background: transparent; border: 1px dashed #566171; color: var(--muted); }
+.app-shell:has(.guest-banner) { --banner-height: 41px; }
+.guest-banner { height: var(--banner-height); display: flex; align-items: center; gap: 12px; padding: 0 var(--gutter); background: var(--panel); border-bottom: 1px solid var(--line); font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; }
+.guest-banner > svg { color: var(--accent); flex-shrink: 0; }
+.guest-banner > span { overflow: hidden; text-overflow: ellipsis; }
+.guest-banner strong { color: var(--text); }
+.guest-banner .auth-link { margin-left: auto; font-size: 13px; font-weight: 650; }
+.guest-banner-short { display: none; }
+@media (max-width: 1100px) {
+  .guest-banner-long { display: none; }
+  .guest-banner-short { display: inline; }
+}
+.assistant-guest { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 22px; text-align: center; }
+.assistant-guest .assistant-avatar { width: 52px; height: 52px; border-radius: 14px; }
+.assistant-guest p { margin: 0; font-size: 13px; line-height: 1.6; color: var(--muted); }
+.assistant-guest .assistant-guest-title { font-size: 15px; font-weight: 700; color: var(--text); }
+.assistant-guest .primary-button { min-height: 44px; font-size: 13px; padding: 0 18px; }
+.auth-demo { display: flex; flex-direction: column; gap: 10px; margin-top: 4px; }
+.auth-divider { display: flex; align-items: center; gap: 12px; margin: 0 0 4px; font-size: 12px; color: #7d8696; }
+.auth-divider::before, .auth-divider::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+.auth-demo-button { min-height: 44px; border: 1px dashed #566171; border-radius: 7px; background: transparent; color: var(--text); font-size: 13px; font-weight: 650; }
+.auth-demo-button:hover:not(:disabled) { background: var(--hover); }
+.auth-demo .auth-note, .auth-centered { text-align: center; margin: 0; }
+@media (max-width: 700px) {
+  .guest-banner { height: auto; flex-direction: column; align-items: flex-start; gap: 6px; padding: 12px 16px; white-space: normal; line-height: 1.5; }
+  .guest-banner > svg { display: none; }
+  .guest-banner .auth-link { margin-left: 0; }
+  .guest-create { display: none; }
+  .account-toggle.is-guest { padding: 0; }
+  .auth-demo-button { min-height: 48px; }
+}
 @media (max-width: 700px) {
   .auth-dialog { position: fixed; inset: auto 0 0; margin: 0; width: 100%; max-width: none; max-height: calc(100dvh - 24px); border-bottom: 0; border-radius: 20px 20px 0 0; padding: 22px 18px max(26px, env(safe-area-inset-bottom)); gap: 14px; }
   .auth-handle { display: block; width: 40px; height: 4px; border-radius: 2px; background: #424b59; align-self: center; }

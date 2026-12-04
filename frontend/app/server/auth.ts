@@ -1,20 +1,26 @@
 import { betterAuth } from "better-auth";
-import { admin, username } from "better-auth/plugins";
+import { APIError, createAuthMiddleware } from "better-auth/api";
+import { admin, anonymous, username } from "better-auth/plugins";
 import type Database from "better-sqlite3";
 import nodemailer from "nodemailer";
 import { HttpError } from "./board-http";
 import { getDatabase } from "./db";
-import { addDummyBoard } from "./db/repository";
+import { addDummyBoard, moveWorkspace } from "./db/repository";
 import { devAutoSignIn, devUser } from "./dev-sign-in";
 
 const day = 24 * 60 * 60;
 // Attempts allowed per client address and window (seconds); the fifteen-minute windows match the approved error copy (#90).
 const attemptLimits = {
+  // Guest demos (issue #94): a few per address, so a demo cannot be used to fill the database. The first matching
+  // rule applies, so this one comes before "/sign-in/*".
+  "/sign-in/anonymous": { window: 60 * 60, max: 5 },
   "/sign-in/*": { window: 15 * 60, max: 10 },
   "/sign-up/*": { window: 60 * 60, max: 10 },
   "/request-password-reset": { window: 15 * 60, max: 3 },
   "/reset-password/*": { window: 15 * 60, max: 10 },
 };
+/** Guests at once, across all addresses (issue #94); expired guests are deleted daily (see guests.ts). */
+export const guestLimit = 1000;
 
 /** Accounts and sessions (issue #91): Better Auth on the app's SQLite database, tables from migration 8. */
 export function createAuth(db: Database.Database) {
@@ -35,7 +41,17 @@ export function createAuth(db: Database.Database) {
     // Cookies are httpOnly and SameSite=Lax by default; production also marks them Secure.
     advanced: { useSecureCookies: process.env.NODE_ENV === "production" },
     rateLimit: { enabled: true, customRules: attemptLimits },
-    plugins: [username(), admin()],
+    hooks: {
+      before: createAuthMiddleware(async ctx => {
+        if (ctx.path !== "/sign-in/anonymous") return;
+        const { count } = db.prepare(`SELECT count(*) AS count FROM "user" WHERE "isAnonymous" = 1`).get() as { count: number };
+        if (count >= guestLimit) throw new APIError("SERVICE_UNAVAILABLE", { message: "The demo is full right now. Create an account instead.", code: "DEMO_FULL" });
+      }),
+    },
+    plugins: [username(), admin(), anonymous({
+      // Registering or signing in as a guest keeps the guest's boards (issue #94); the guest account is then deleted.
+      onLinkAccount: ({ anonymousUser, newUser }) => moveWorkspace(db, anonymousUser.user.id, newUser.user.id),
+    })],
   });
 }
 

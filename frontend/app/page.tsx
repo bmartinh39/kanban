@@ -3,7 +3,7 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { flushSync } from "react-dom";
 import { DndContext, DragOverlay, KeyboardSensor, MouseSensor, TouchSensor, useSensor, useSensors, type DragCancelEvent, type DragEndEvent, type DragOverEvent } from "@dnd-kit/core";
-import { Bot, LayoutGrid, Plus, SquareKanban } from "lucide-react";
+import { Bot, Clock, LayoutGrid, Plus, SquareKanban } from "lucide-react";
 import { columnCoordinates } from "./keyboard-coordinates";
 import { boardCollisionDetection } from "./drag-collision";
 import { createDragAnnouncements, getCardMove, getListMove } from "./drag-announcements";
@@ -98,6 +98,9 @@ export default function Page() {
 
 function Board({ account }: { account: Account }) {
   const storage = useBoard();
+  // A guest (issue #94) opens the account dialog to register or sign in; either way their boards come along.
+  const [joining, setJoining] = useState<"register" | "sign-in" | null>(null);
+  const createAccount = () => setJoining("register");
   const [dropPreview, setDropPreview] = useState<Column[] | null>(null);
   const savedBoard = storage.snapshot?.columns ?? emptyBoard;
   const board = dropPreview ?? savedBoard;
@@ -375,9 +378,9 @@ function Board({ account }: { account: Account }) {
   const saveStatus = storage.saving ? "Saving..." : !storage.available ? "Disconnected" : storage.error ? "Save error" : "Saved";
   // An ended session asks to sign in again over the board, keeping its place and the assistant's conversation
   // (issue #93). The board then reloads; nothing unsaved is replayed. Another account starts the page afresh.
-  const signIn = storage.signedOut && <SignInDialog initial="expired" onSignedIn={next => {
+  const signIn = storage.signedOut ? <SignInDialog initial="expired" onSignedIn={next => {
     if (next.id === account.id) void storage.load(); else window.location.reload();
-  }} />;
+  }} /> : joining && <SignInDialog initial={joining} guest onClose={() => setJoining(null)} onSignedIn={() => window.location.reload()} />;
   async function signOut() {
     await authClient.signOut().catch(() => {});
     window.location.reload();
@@ -418,8 +421,13 @@ function Board({ account }: { account: Account }) {
       >
         <Bot size={17} aria-hidden="true" /><span className="toggle-label">AI Assistant</span>
       </button>
-      <AccountMenu account={account} onSignOut={() => void signOut()} />
+      <AccountMenu account={account} onSignOut={() => void signOut()} onCreateAccount={createAccount} onSignIn={() => setJoining("sign-in")} />
     </header>
+    {account.guest && <div className="guest-banner" role="status">
+      <Clock size={16} aria-hidden="true" />
+      <span><span className="guest-banner-long">You are trying the demo. Boards you make here are deleted after </span><span className="guest-banner-short">Demo boards are deleted after </span><strong>30 days without a visit</strong>.<span className="guest-banner-long"> Create an account to keep them.</span></span>
+      <button type="button" className="auth-link" onClick={createAccount}><span className="guest-banner-long">Keep my boards</span><span className="guest-banner-short">Create an account to keep them</span></button>
+    </div>}
     <main>
       <div className="board-toolbar">
         {path ? <BoardHeader path={path} titleRef={boardTitle} busy={busy} onNavigate={boardId => void openBoard(boardId)}
@@ -503,6 +511,7 @@ function Board({ account }: { account: Account }) {
         disabled={busy || !path}
         onRefresh={() => void storage.load()}
         onApply={applyAssistant}
+        onCreateAccount={account.guest ? () => { setAssistantOpen(false); createAccount(); } : undefined}
       />
     </main>
     {addingColumn && <AddItemDialog

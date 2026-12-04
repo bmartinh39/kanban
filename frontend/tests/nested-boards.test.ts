@@ -54,7 +54,7 @@ describe("nested boards (issue #76)", () => {
     expect(db.prepare("SELECT id, card_id FROM boards").all()).toEqual([{ id: "main", card_id: null }]);
     expect(db.prepare("SELECT DISTINCT board_id FROM columns").all()).toEqual([{ board_id: "main" }]);
     expect(db.pragma("foreign_key_check")).toEqual([]);
-    expect(db.pragma("user_version", { simple: true })).toBe(9);
+    expect(db.pragma("user_version", { simple: true })).toBe(10);
   });
 
   it("creates an empty board for a card, once, and reads it with its path", () => {

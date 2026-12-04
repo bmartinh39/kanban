@@ -71,6 +71,9 @@ export const migrations = [
    CREATE TABLE workspaces (user_id TEXT PRIMARY KEY NOT NULL REFERENCES "user" ("id") ON DELETE CASCADE, revision INTEGER NOT NULL CHECK (revision >= 0));
    INSERT INTO workspaces (user_id, revision) SELECT owner_id, (SELECT revision FROM board_state) FROM boards WHERE owner_id IS NOT NULL LIMIT 1;
    DROP TABLE board_state;`,
+  // Issue #94: guests. Better Auth's anonymous plugin marks a guest account; guests without a live session (30 days
+  // without a visit) are deleted with their boards.
+  `ALTER TABLE "user" ADD COLUMN "isAnonymous" integer;`,
 ];
 
 export function openDatabase(path = process.env.DATABASE_PATH || "./data/kanban.sqlite", migrate = false) {
