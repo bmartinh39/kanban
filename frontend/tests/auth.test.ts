@@ -9,7 +9,7 @@ import { initialBoard } from "../app/board-state";
 import { GET as readBoard } from "../app/api/board/route";
 import { POST as saveActions } from "../app/api/board/actions/route";
 import { POST as askAssistant } from "../app/api/assistant/route";
-import { POST as authPost } from "../app/api/auth/[...all]/route";
+import { GET as authGet, POST as authPost } from "../app/api/auth/[...all]/route";
 import { deleteExpiredGuests } from "../app/server/guests";
 import { guestLimit } from "../app/server/auth";
 import { GET as readAccount } from "../app/api/account/route";
@@ -275,6 +275,9 @@ describe("guest demo (issue #94)", () => {
     const response = await auth("/sign-in/username", { username: person.username, password: person.password }, { cookie: person.cookie });
     expect(response.status).toBe(200);
     expect((await requireUser(withCookie(cookieOf(response)))).username).toBe(person.username);
+    // Reads go to Better Auth unchanged.
+    const session = await authGet(withCookie(cookieOf(response), "http://localhost/api/auth/get-session"));
+    expect((await session.json()).user.username).toBe(person.username);
   });
 
   it("limits new guests per address and in all", async () => {
