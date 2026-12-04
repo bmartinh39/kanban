@@ -22,6 +22,9 @@ import { useLaneCount } from "./use-lane-count";
 import { nextListColor } from "./list-colors";
 import { CardDragPreview } from "./task-card";
 import { WorkspaceMenu } from "./workspace-menu";
+import { AccountMenu } from "./account-menu";
+import { authClient, fetchAccount, type Account } from "./account";
+import { SignInDialog, type AuthScreen } from "./sign-in-dialog";
 
 const emptyBoard: Column[] = [];
 const dragInstructions = "Press Space to pick up a card or list. Use Up and Down to reorder a card within its column, " +
@@ -45,7 +48,55 @@ function committed(snapshot: BoardSnapshot | null, action: BoardCommand) {
   }
 }
 
-export default function Home() {
+/** A board's shape, blurred behind the sign-in dialog: no real data loads before signing in (issue #93). */
+function SignedOutBackdrop() {
+  return <div className="auth-backdrop" aria-hidden="true">
+    <div className="auth-backdrop-bar"><span className="brand-mark"><span /><span /><span /><span /></span><span className="auth-backdrop-title" /></div>
+    <div className="auth-backdrop-grid">{[[96, 120, 80], [120, 96], [96, 96, 120], [80]].map((cards, index) => <div key={index}>
+      <span />{cards.map((height, card) => <span key={card} style={{ height }} />)}
+    </div>)}</div>
+  </div>;
+}
+
+/**
+ * Signed out, the sign-in dialog comes first; signing in shows the board in the URL, so a requested board
+ * (`/?board=<id>`) opens afterwards (issue #93). A password reset link lands here with `?token=` or `?error=`.
+ */
+export default function Page() {
+  const [account, setAccount] = useState<Account | null | undefined>(undefined);
+  const [failed, setFailed] = useState(false);
+  const [reset, setReset] = useState<{ screen: AuthScreen; token?: string } | null>(null);
+  function check() {
+    setFailed(false);
+    fetchAccount().then(setAccount, () => setFailed(true));
+  }
+  useEffect(() => {
+    const query = new URLSearchParams(window.location.search);
+    const token = query.get("token");
+    // A state update in an effect is fine here: the URL is only known in the browser.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (token || query.get("error") === "INVALID_TOKEN") setReset(token ? { screen: "new-password", token } : { screen: "invalid-link" });
+    check();
+  }, []);
+  function signedIn(next: Account) {
+    if (reset) window.history.replaceState(null, "", boardHref());
+    setReset(null);
+    setAccount(next);
+  }
+  if (failed) return <main className="board-loading">
+    <h1>Forma</h1>
+    <p role="alert">Could not reach Forma. Check your connection and retry.</p>
+    <button className="primary-button" onClick={check}>Retry</button>
+  </main>;
+  if (account === undefined) return <main className="board-loading"><h1>Forma</h1><p role="status">Loading your board...</p></main>;
+  if (account && !reset) return <Board account={account} />;
+  return <>
+    <SignedOutBackdrop />
+    <SignInDialog initial={reset?.screen ?? "sign-in"} resetToken={reset?.token} onSignedIn={signedIn} />
+  </>;
+}
+
+function Board({ account }: { account: Account }) {
   const storage = useBoard();
   const [dropPreview, setDropPreview] = useState<Column[] | null>(null);
   const savedBoard = storage.snapshot?.columns ?? emptyBoard;
@@ -322,8 +373,18 @@ export default function Home() {
   const activeList = board.find(column => `list:${column.id}` === activeId);
   const addingColumn = board.find(column => column.id === addingTo);
   const saveStatus = storage.saving ? "Saving..." : !storage.available ? "Disconnected" : storage.error ? "Save error" : "Saved";
+  // An ended session asks to sign in again over the board, keeping its place and the assistant's conversation
+  // (issue #93). The board then reloads; nothing unsaved is replayed. Another account starts the page afresh.
+  const signIn = storage.signedOut && <SignInDialog initial="expired" onSignedIn={next => {
+    if (next.id === account.id) void storage.load(); else window.location.reload();
+  }} />;
+  async function signOut() {
+    await authClient.signOut().catch(() => {});
+    window.location.reload();
+  }
 
   if (!storage.snapshot) {
+    if (signIn) return <><SignedOutBackdrop />{signIn}</>;
     return <main className="board-loading">
       <h1>Forma</h1>
       {storage.missing ? <>
@@ -352,10 +413,12 @@ export default function Home() {
         className="secondary-button assistant-toggle"
         aria-expanded={assistantOpen}
         aria-controls="board-assistant"
+        aria-label="AI Assistant"
         onClick={openAssistant}
       >
-        <Bot size={17} aria-hidden="true" /> AI Assistant
+        <Bot size={17} aria-hidden="true" /><span className="toggle-label">AI Assistant</span>
       </button>
+      <AccountMenu account={account} onSignOut={() => void signOut()} />
     </header>
     <main>
       <div className="board-toolbar">
@@ -452,5 +515,6 @@ export default function Home() {
     {addingBoard && <AddItemDialog board onClose={closeDialog} onAdd={(boardId, name) => addBoard(boardId, name)} />}
     {deletingBoard && <DeleteBoardDialog title={deletingBoard.title} onClose={cancelDelete} onDelete={() => void deleteBoard(deletingBoard)} />}
     {deletingList && <DeleteListDialog columns={[deletingList]} onClose={cancelDelete} onDelete={() => deleteList(deletingList)} />}
+    {signIn}
   </div>;
 }

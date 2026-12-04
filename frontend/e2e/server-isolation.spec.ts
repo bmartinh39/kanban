@@ -12,8 +12,10 @@ test("test server starts with its temporary database and cannot call live AI", a
   expect(await response.json()).toEqual({ columns: initialBoard, revision, path: [{ boardId: "main", title: "Project board" }], boards: [{ id: "main", title: "Project board" }] });
   const database = new Database(join(process.env.KANBAN_UI_DATABASE_DIRECTORY!, "board.sqlite"), { readonly: true });
   try {
-    expect(database.prepare("SELECT revision FROM workspaces").all()).toEqual([{ revision }]);
-    expect(database.prepare("SELECT COUNT(*) AS count FROM columns").get()).toEqual({ count: initialBoard.length });
+    // Other specs register their own accounts; this one reads the test account's rows.
+    const tester = (database.prepare(`SELECT id FROM "user" WHERE username = 'tester'`).get() as { id: string }).id;
+    expect(database.prepare("SELECT revision FROM workspaces WHERE user_id = ?").all(tester)).toEqual([{ revision }]);
+    expect(database.prepare("SELECT COUNT(*) AS count FROM columns JOIN boards ON boards.id = board_id WHERE owner_id = ?").get(tester)).toEqual({ count: initialBoard.length });
   } finally { database.close(); }
   const assistant = await request.post("/api/assistant", {
     data: { revision, messages: [{ role: "user", content: "Create a test card." }] },

@@ -7,6 +7,7 @@ export function controlledBoard(assistant = vi.fn()) {
   const main = { path: [{ boardId: "main", title: "Project board" }], boards: [{ id: "main", title: "Project board" }] };
   let snapshot: BoardSnapshot = { columns: structuredClone(initialBoard), revision: 0, ...main };
   const fetcher = vi.fn(async (url: string, options?: RequestInit) => {
+    if (url === "/api/account") return Response.json({ id: "user", username: "tester", email: "tester@example.com" });
     if (url === "/api/board") return Response.json(snapshot);
     if (url === "/api/board/actions") {
       const body = JSON.parse(options!.body as string);

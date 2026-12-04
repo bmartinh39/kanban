@@ -25,6 +25,7 @@ function workspace() {
   revision = 0;
   return vi.fn(async (url: string, options?: RequestInit) => {
     const { pathname, searchParams } = new URL(url, "http://localhost");
+    if (pathname === "/api/account") return Response.json({ id: "user", username: "tester", email: "tester@example.com" });
     const id = searchParams.get("board") ?? "main";
     if (!boards.has(id)) return Response.json({ error: "This board no longer exists." }, { status: 404 });
     if (pathname === "/api/board") return Response.json(snapshot(id));
