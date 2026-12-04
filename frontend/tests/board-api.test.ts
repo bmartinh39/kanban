@@ -5,6 +5,8 @@ import { getBoardRepository } from "../app/server/db";
 import { GET } from "../app/api/board/route";
 import { POST } from "../app/api/board/actions/route";
 
+// A signed-in user; tests/auth.test.ts covers the session check itself.
+vi.mock("../app/server/auth", () => ({ requireUser: vi.fn(async () => ({ id: "user" })) }));
 vi.mock("../app/server/db", () => ({ getBoardRepository: vi.fn() }));
 const request = (body: unknown, headers = { origin: "http://localhost" }) => new Request("http://localhost/api/board/actions", { method: "POST", headers, body: JSON.stringify(body) });
 let db: ReturnType<typeof openDatabase>;
@@ -13,12 +15,12 @@ afterEach(() => { db.close(); vi.restoreAllMocks(); });
 
 describe("board HTTP API", () => {
   it("deletes lists and their cards atomically, and rejects stale list deletion", async () => {
-    const before = await GET().json();
+    const before = await (await GET()).json();
     const response = await POST(request({ revision: 0, actions: [{ type: "delete-list", columnId: "ideas" }] }));
     expect(response.status).toBe(200);
     expect((await response.json()).columns).toEqual(before.columns.slice(1));
     expect((await POST(request({ revision: 0, actions: [{ type: "delete-list", columnId: "planned" }] }))).status).toBe(409);
-    expect((await GET().json()).columns).toEqual(before.columns.slice(1));
+    expect((await (await GET()).json()).columns).toEqual(before.columns.slice(1));
   });
   it("creates empty lists, then renames and uses them in an atomic saved batch", async () => {
     const created = await POST(request({ revision: 0, actions: [{ type: "create-list", listId: "new-list", name: "  Released  ", color: "#6fd6a8", lane: 0 }] }));
@@ -30,12 +32,12 @@ describe("board HTTP API", () => {
       { type: "move", cardId: "c1", columnId: "new-list", index: 0 },
     ] }));
     expect(response.status).toBe(200);
-    const saved = await GET().json();
+    const saved = await (await GET()).json();
     expect(saved.revision).toBe(2);
     expect(saved.columns[5].name).toBe("Shipped");
     expect(saved.columns[5].cards.map((card: { id: string }) => card.id)).toEqual(["c1", "new-card"]);
     expect((await POST(request({ revision: 0, actions: [{ type: "create-list", listId: "stale", name: "Stale", color: "#6fd6a8", lane: 0 }] }))).status).toBe(409);
-    expect(await GET().json()).toEqual(saved);
+    expect(await (await GET()).json()).toEqual(saved);
   });
   it("accepts the browser's Host address when Next normalizes its internal URL", async () => {
     const response = await POST(new Request("http://localhost:3000/api/board/actions", {
@@ -45,13 +47,13 @@ describe("board HTTP API", () => {
     expect(response.status).toBe(200);
   });
   it("reads uncached state and saves a validated batch", async () => {
-    expect(GET().headers.get("cache-control")).toBe("no-store");
-    const before = await GET().json();
+    expect((await GET()).headers.get("cache-control")).toBe("no-store");
+    const before = await (await GET()).json();
     expect(before.revision).toBe(0);
     const response = await POST(request({ revision: 0, actions: [{ type: "delete", cardId: "c1" }] }));
     expect(response.status).toBe(200);
     expect((await response.json()).revision).toBe(1);
-    expect((await GET().json()).columns[0].cards).toHaveLength(2);
+    expect((await (await GET()).json()).columns[0].cards).toHaveLength(2);
   });
   it("sets and clears a card priority through the saved API", async () => {
     const prioritized = await POST(request({ revision: 0, actions: [{ type: "set-priority", cardId: "c1", priority: "medium" }] }));
@@ -61,12 +63,12 @@ describe("board HTTP API", () => {
     expect(cleared.status).toBe(200);
     const card = (await cleared.json()).columns[0].cards[0];
     expect(card).not.toHaveProperty("priority");
-    expect((await GET().json()).columns[0].cards[0]).toEqual(card);
+    expect((await (await GET()).json()).columns[0].cards[0]).toEqual(card);
   });
   it("returns a conflict without overwriting saved changes", async () => {
     await POST(request({ revision: 0, actions: [{ type: "delete", cardId: "c1" }] }));
     expect((await POST(request({ revision: 0, actions: [{ type: "delete", cardId: "c2" }] }))).status).toBe(409);
-    expect((await GET().json()).columns[0].cards).toHaveLength(2);
+    expect((await (await GET()).json()).columns[0].cards).toHaveLength(2);
   });
   it.each([
     null, {}, { revision: -1, actions: [] }, { revision: 0, actions: {} }, { revision: 0, actions: [null] },
@@ -94,7 +96,7 @@ describe("board HTTP API", () => {
     ].map(action => ({ revision: 0, actions: [action] })),
   ])("rejects invalid commands without writes: %j", async body => {
     expect((await POST(request(body))).status).toBe(400);
-    expect((await GET().json()).revision).toBe(0);
+    expect((await (await GET()).json()).revision).toBe(0);
   });
   it("rejects malformed JSON, oversized bodies, and cross-origin writes", async () => {
     expect((await POST(new Request("http://localhost/api/board/actions", { method: "POST", body: "{" }))).status).toBe(400);
@@ -104,7 +106,7 @@ describe("board HTTP API", () => {
   });
   it("hides private storage errors from reads and writes", async () => {
     vi.mocked(getBoardRepository).mockImplementation(() => { throw new Error("private/path secret"); });
-    expect(GET().status).toBe(503);
+    expect((await GET()).status).toBe(503);
     const response = await POST(request({ revision: 0, actions: [] }));
     expect(response.status).toBe(503);
     expect(JSON.stringify(await response.json())).not.toContain("private");

@@ -1,11 +1,15 @@
 import { getBoardRepository } from "../../server/db";
+import { requireUser } from "../../server/auth";
 import { boardError, boardParameter, json } from "../../server/board-http";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-/** `?board=<id>` reads that board; without it, the default top-level board (issue #76). */
-export function GET(request?: Request) {
-  try { return json(getBoardRepository().read(boardParameter(request))); }
+/** `?board=<id>` reads that board; without it, the default top-level board (issue #76). Needs a session (#91). */
+export async function GET(request?: Request) {
+  try {
+    await requireUser(request);
+    return json(getBoardRepository().read(boardParameter(request)));
+  }
   catch (error) { return boardError(error); }
 }

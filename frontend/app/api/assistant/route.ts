@@ -2,6 +2,7 @@ import { isRecord, modelOutline, parsePlan, prepareActions, type AssistantWorksp
 import type { Column } from "../../board-state";
 import { validRevision } from "../../board-commands";
 import { getBoardRepository } from "../../server/db";
+import { requireUser } from "../../server/auth";
 import { chatHistoryByteLimit, chatHistoryLimit, chatMessageCharacterLimit, utf8Bytes } from "../../limits";
 import { BoardConflict } from "../../server/db/repository";
 import { boardError, boardParameter, HttpError, json, readBody } from "../../server/board-http";
@@ -46,6 +47,7 @@ export async function POST(request: Request) {
   let workspace: AssistantWorkspace;
   let revision: number;
   try {
+    await requireUser(request);
     body = await readBody(request);
     if (!validRevision(body.revision) || !validMessages(body.messages)) throw new HttpError(400, "Send a valid revision and conversation.");
     // The board in view (issue #77); without `?board`, the default board.

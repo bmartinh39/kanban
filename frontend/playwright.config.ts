@@ -1,11 +1,12 @@
 import { defineConfig, devices } from "@playwright/test";
 import { basename, dirname } from "node:path";
-import { createUiTestServer } from "./scripts/playwright-server";
+import { createUiTestServer, sessionProjects } from "./scripts/playwright-server";
 
 const port = process.env.PLAYWRIGHT_PORT ?? "3210";
 const baseURL = "http://localhost:" + port;
 const webServer = createUiTestServer(port);
 const runId = basename(dirname(webServer.env.DATABASE_PATH));
+const { setup, signedIn } = sessionProjects(dirname(webServer.env.DATABASE_PATH));
 
 export default defineConfig({
   testDir: "./e2e",
@@ -19,9 +20,10 @@ export default defineConfig({
   ],
   use: { baseURL, trace: "retain-on-failure", screenshot: "only-on-failure" },
   projects: [
-    { name: "chromium", use: { ...devices["Desktop Chrome"], viewport: { width: 1440, height: 1000 } } },
-    { name: "firefox", use: { ...devices["Desktop Firefox"], viewport: { width: 1440, height: 1000 } } },
-    { name: "mobile", use: { ...devices["iPhone 13"], defaultBrowserType: "chromium" } },
+    setup,
+    { name: "chromium", dependencies: signedIn.dependencies, use: { ...devices["Desktop Chrome"], viewport: { width: 1440, height: 1000 }, storageState: signedIn.storageState } },
+    { name: "firefox", dependencies: signedIn.dependencies, use: { ...devices["Desktop Firefox"], viewport: { width: 1440, height: 1000 }, storageState: signedIn.storageState } },
+    { name: "mobile", dependencies: signedIn.dependencies, use: { ...devices["iPhone 13"], defaultBrowserType: "chromium", storageState: signedIn.storageState } },
   ],
   webServer,
 });

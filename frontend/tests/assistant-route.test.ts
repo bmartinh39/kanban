@@ -8,6 +8,8 @@ const command = { type: "create", list: "Ideas", sourceList: null, card: null, t
 let databaseBoard = initialBoard;
 let databaseRevision = 0;
 const readBoards: (string | undefined)[] = [];
+// A signed-in user; tests/auth.test.ts covers the session check itself.
+vi.mock("../app/server/auth", () => ({ requireUser: vi.fn(async () => ({ id: "user" })) }));
 vi.mock("../app/server/db", () => ({ getBoardRepository: () => ({
   read: () => ({ columns: databaseBoard, revision: databaseRevision }),
   assistantView: (id?: string) => {
