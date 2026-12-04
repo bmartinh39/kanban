@@ -84,11 +84,13 @@ Follow `TESTING.md` (run from `frontend`). Agents run the fast task loop; CI run
 
 ## Color Scheme
 
-- Accent Yellow: `#ecad0a` - accent lines, highlights
-- Blue Primary: `#209dd7` - links, key sections
-- Purple Secondary: `#753991` - submit buttons, important actions
-- Dark Navy: `#032147` - main headings
-- Gray Text: `#888888` - supporting text, labels
+The app has one dark theme. Its colors are CSS variables at the top of `frontend/app/globals.css`, the single source of truth: use those variables instead of new color values.
+
+- Mint accent `--accent` (`#91f4cc`): primary buttons, focus outlines, the brand mark and active states. Brand only; never a priority color.
+- Surfaces, from back to front: `--page`, `--board`, `--panel`, `--raised`, with `--hover` and `--line` for hover fills and borders.
+- Text: `--text` for content and headings, `--muted` for supporting text and labels.
+- Danger: `--danger` for destructive actions such as delete confirmations.
+- Card priorities use the `--priority-*` tokens (issue #44); list dot colors are stored per list (issue #51).
 
 ## Strategy
 
