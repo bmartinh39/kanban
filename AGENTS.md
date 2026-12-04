@@ -68,6 +68,8 @@ The requirements above describe the original MVP. These implemented follow-ups e
 
 When the user assigns a GitHub issue, work it end to end without asking for each step: create a branch from current `origin/main` (`fix/issue-N-...` or `feat/issue-N-...`), implement, run the task loop from `TESTING.md`, commit, push the branch, open a PR that references the issue (`Closes #N`) with a short verification summary, then check CI and fix failures on the same branch. Before opening the PR, update `README.md` usage and the `AGENTS.md` approved scope when the change affects them. Never push to `main`, merge, force-push, or close issues; the user reviews and merges. Still stop and ask for material design or interaction choices, scope beyond the issue, or anything destructive.
 
+Keep each issue's body the current statement of its scope: when a decision changes it, edit the body, not only the comments, so a reader of the body alone gets it right. A parent issue keeps its agreed decisions and its sub-issue checklist in the body, as #64 does; comments hold the discussion.
+
 ## Concurrent agent work
 
 By default, a single agent works in the main checkout on its own task branch; no worktree is needed. Multi-agent mode is opt-in: only when the user explicitly starts parallel agents, follow `MULTI_AGENT.md` for worktree ownership and integration. In that mode, each concurrent task must use its own branch and worktree before editing. Never switch, stash, reset, stage, or commit in another agent's checkout. Do not spawn additional agents unless the user or applicable instructions explicitly request delegation.
