@@ -60,7 +60,8 @@ export function AssistantChat({ drawerOpen, onCloseDrawer, collapsed, onCollapse
         body: JSON.stringify({ revision, messages: boundedHistory(conversation) }),
       });
       const result = await response.json();
-      if (response.status === 409) onRefresh();
+      // A changed board reloads; so does an ended session, which then asks to sign in again (issue #93).
+      if (response.status === 409 || response.status === 401) onRefresh();
       if (!response.ok) throw new Error(result.error || "The assistant is unavailable. Try again.");
       if (!validRevision(result.revision) || result.revision !== revision) throw new Error("The board changed while I was thinking. Send your request again. No changes were made.");
       const plan = parsePlan(result);

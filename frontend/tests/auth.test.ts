@@ -10,6 +10,8 @@ import { GET as readBoard } from "../app/api/board/route";
 import { POST as saveActions } from "../app/api/board/actions/route";
 import { POST as askAssistant } from "../app/api/assistant/route";
 import { POST as authPost } from "../app/api/auth/[...all]/route";
+import { GET as readAccount } from "../app/api/account/route";
+import { GET as readResetLink } from "../app/api/account/reset/route";
 
 vi.mock("server-only", () => ({}));
 vi.mock("nodemailer", () => ({ default: { createTransport: vi.fn() } }));
@@ -164,6 +166,27 @@ describe("password reset", () => {
     expect(Date.parse(expiresAt) - Date.now()).toBeLessThanOrEqual(60 * 60 * 1000);
     db.prepare(`UPDATE verification SET "expiresAt" = ? WHERE identifier = ?`).run(new Date(Date.now() - 1000).toISOString(), `reset-password:${token}`);
     expect((await auth("/reset-password", { token, newPassword: "a new password" })).status).toBe(400);
+  });
+
+  it("names the account a live reset link is for, and nothing once it is used, unknown or missing (issue #93)", async () => {
+    const person = await register();
+    const token = await resetToken(person.email);
+    const lookup = async (query: string) => {
+      const response = await readResetLink(new Request(`http://localhost/api/account/reset${query}`));
+      return [response.status, await response.json()];
+    };
+    expect(await lookup(`?token=${token}`)).toEqual([200, { username: person.username }]);
+    expect((await auth("/reset-password", { token, newPassword: "a new password" })).status).toBe(200);
+    for (const query of [`?token=${token}`, "?token=unknown", ""]) {
+      expect(await lookup(query)).toEqual([404, { error: "This link has expired or was already used." }]);
+    }
+  });
+
+  it("tells the page who is signed in, and 401 when nobody is (issue #93)", async () => {
+    const person = await register();
+    const response = await readAccount(withCookie(person.cookie, "http://localhost/api/account"));
+    expect(await response.json()).toEqual({ id: expect.any(String), username: person.username, email: person.email });
+    expect((await readAccount(withCookie("", "http://localhost/api/account"))).status).toBe(401);
   });
 
   it("answers the same for an unknown email and sends nothing", async () => {

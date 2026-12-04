@@ -7,8 +7,13 @@ import type { BoardCommand } from "./board-state";
 /** The server no longer has the requested board (issue #77): it was deleted, or the link is wrong. */
 export class MissingBoard extends Error {}
 
+/** The session ended (issue #93): the server answered 401. */
+export class SignedOut extends Error {}
+const signedOutMessage = "You have been signed out. Sign in again; a change that had not saved yet needs doing again.";
+
 async function savedBoard(response: Response): Promise<BoardSnapshot> {
   const result = await response.json();
+  if (response.status === 401) throw new SignedOut(signedOutMessage);
   if (response.status === 404) throw new MissingBoard(result.error);
   if (!response.ok) throw new Error(result.error || "Board storage is unavailable. Reload before trying again.");
   return result;
@@ -31,6 +36,7 @@ export function useBoard() {
   const [error, setError] = useState("");
   const [available, setAvailable] = useState(false);
   const [missing, setMissing] = useState(false);
+  const [signedOut, setSignedOut] = useState(false);
 
   const adopt = useCallback((value: BoardSnapshot) => {
     current.current = value;
@@ -39,10 +45,11 @@ export function useBoard() {
   }, []);
   const load = useCallback((signal?: AbortSignal) =>
     fetch(`/api/board${query(boardId.current)}`, { cache: "no-store", signal }).then(savedBoard).then(value => {
-      if (!signal?.aborted) { adopt(value); setError(""); }
+      if (!signal?.aborted) { adopt(value); setError(""); setSignedOut(false); }
     }).catch(error => {
       if (signal?.aborted) return;
-      if (error instanceof MissingBoard) {
+      if (error instanceof SignedOut) setSignedOut(true);
+      else if (error instanceof MissingBoard) {
         current.current = null;
         setSnapshot(null);
         setMissing(true);
@@ -88,11 +95,13 @@ export function useBoard() {
       // A network failure (TypeError) leaves the outcome unknown; HTTP errors carry the server's reason.
       const message = error instanceof Error && !(error instanceof TypeError) ? error.message : "The save could not be confirmed. Reload to check the saved board.";
       setAvailable(false);
+      // Signed out: nothing was saved, and nothing is replayed after signing in again; the board reloads then.
+      if (error instanceof SignedOut) setSignedOut(true);
       // A connection can fail after a commit. Read back state; never silently replay a write.
-      try { adopt(await fetchBoard(boardId.current)); } catch { /* Explicit retry stays available. */ }
+      else try { adopt(await fetchBoard(boardId.current)); } catch { /* Explicit retry stays available. */ }
       setError(message);
       throw new Error(message);
     } finally { pending.current = false; setSaving(false); }
   }
-  return { snapshot, current, saving, loading, error, available, missing, show, load: () => { setLoading(true); setAvailable(false); return load(); }, save };
+  return { snapshot, current, saving, loading, error, available, missing, signedOut, show, load: () => { setLoading(true); setAvailable(false); return load(); }, save };
 }

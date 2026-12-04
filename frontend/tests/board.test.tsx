@@ -19,7 +19,7 @@ describe("board interface", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(screen.getAllByRole("article")).toHaveLength(12);
     await waitFor(() => expect(trigger).toHaveFocus());
-    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(fetch).mock.calls.filter(([url]) => url !== "/api/account")).toHaveLength(1);
   });
   it("confirms populated list deletion, cancels without changes, then deletes its cards too", async () => {
     const user = userEvent.setup();
