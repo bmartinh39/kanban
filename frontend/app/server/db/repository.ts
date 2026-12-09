@@ -2,6 +2,7 @@ import type Database from "better-sqlite3";
 import { applyWorkspaceCommands, InvalidCommand, parseCommands, type BoardSnapshot, type TopLevelBoard, type Workspace } from "../../board-commands";
 import type { AssistantWorkspace, OutlineBoard, OutlineColumn } from "../../assistant-commands";
 import { initialBoard, type Card, type CardPriority, type Column } from "../../board-state";
+import { assistantDailyLimit, guestLimits, type WorkspaceLimits } from "../../limits";
 
 type CardRow = Omit<Card, "priority" | "boardId"> & { column_id: string; priority: CardPriority | null; board_id: string | null };
 /** A board and, for a nested board, the card that owns it and the board holding that card. */
@@ -15,13 +16,42 @@ export class BoardNotFound extends Error {
   constructor() { super("This board no longer exists."); }
 }
 
+export class LimitReached extends Error {}
+
+/** Lists on each board, cards, and each board's depth (a top-level board is 1). */
+function measure(workspace: Workspace) {
+  const boardOfCard = new Map([...workspace].flatMap(([id, board]) => board.columns.flatMap(column => column.cards.map(card => [card.id, id] as const))));
+  const depth = (id: string): number => {
+    const cardId = workspace.get(id)!.cardId;
+    return cardId ? depth(boardOfCard.get(cardId)!) + 1 : 1;
+  };
+  const lists = new Map([...workspace].map(([id, board]) => [id, board.columns.length]));
+  return { boards: workspace.size, cards: boardOfCard.size, lists, depth: Math.max(0, ...[...workspace.keys()].map(depth)) };
+}
+
 /**
- * Reads and saves one user's boards, one board at a time (issues #76, #92). Every save is checked against, and
+ * Rejects a save that takes the workspace past a limit (issue #96). Only growth past a limit is refused, so a
+ * workspace already over one, such as a guest's boards added to an account, can still be edited and trimmed.
+ */
+function checkLimits(before: Workspace, after: Workspace, limits: WorkspaceLimits) {
+  const was = measure(before);
+  const is = measure(after);
+  const more = limits === guestLimits ? " Create an account for more." : "";
+  if (is.boards > limits.boards && is.boards > was.boards) throw new LimitReached(`You can have up to ${limits.boards} boards, nested boards included.${more}`);
+  if (is.cards > limits.cards && is.cards > was.cards) throw new LimitReached(`You can have up to ${limits.cards} cards across all your boards.${more}`);
+  if ([...is.lists].some(([id, count]) => count > limits.listsPerBoard && count > (was.lists.get(id) ?? 0))) {
+    throw new LimitReached(`A board can have up to ${limits.listsPerBoard} lists.${more}`);
+  }
+  if (is.depth > limits.depth && is.depth > was.depth) throw new LimitReached(`Boards can be nested up to ${limits.depth} levels deep, counting the top-level board.${more}`);
+}
+
+/**
+ * Reads and saves one user's boards, one board at a time (issues #76, #92). Saves stay within `limits`, if any (#96). Every save is checked against, and
  * bumps, the user's revision, so a save on any of their boards makes their other tabs reload. A save may change
  * cards and lists on any of their boards and returns the board it names. Without an id, the user's first top-level
  * board is used, if any (issue #13). Another user's board is not found, like a deleted one.
  */
-export function boardRepository(db: Database.Database, ownerId: string) {
+export function boardRepository(db: Database.Database, ownerId: string, limits: WorkspaceLimits | null = null) {
   function boardId(id?: string): string {
     const row = (id === undefined
       ? db.prepare("SELECT id FROM boards WHERE card_id IS NULL AND owner_id = ? ORDER BY rowid LIMIT 1").get(ownerId)
@@ -147,6 +177,7 @@ export function boardRepository(db: Database.Database, ownerId: string) {
         const current = id ?? [...before].find(([, board]) => board.cardId === null)?.[0] ?? "";
         const after = applyWorkspaceCommands(before, current, actions);
         if (JSON.stringify([...after]) === JSON.stringify([...before])) return read(id);
+        if (limits) checkLimits(before, after, limits);
         try { write(before, after); } catch (error) {
           if (["SQLITE_CONSTRAINT_PRIMARYKEY", "SQLITE_CONSTRAINT_UNIQUE"].includes((error as { code?: string }).code!)) throw new InvalidCommand("An id in this request is already in use.");
           throw error;
@@ -157,6 +188,17 @@ export function boardRepository(db: Database.Database, ownerId: string) {
       }).immediate();
     },
   };
+}
+
+/**
+ * Counts one assistant request for a user today (UTC) and returns whether it is within the daily limit (issue #96).
+ * Only today's count is kept: the first request of a new day starts it again.
+ */
+export function countAssistantRequest(db: Database.Database, userId: string, day = new Date().toISOString().slice(0, 10)): boolean {
+  const { requests } = db.prepare(`INSERT INTO assistant_usage (user_id, day, requests) VALUES (?, ?, 1)
+    ON CONFLICT (user_id) DO UPDATE SET requests = CASE WHEN day = excluded.day THEN requests + 1 ELSE 1 END, day = excluded.day
+    RETURNING requests`).get(userId, day) as { requests: number };
+  return requests <= assistantDailyLimit;
 }
 
 /**

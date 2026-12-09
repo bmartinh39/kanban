@@ -9,7 +9,7 @@ export const dynamic = "force-dynamic";
 export async function GET(request?: Request) {
   try {
     const user = await requireUser(request);
-    return json(getBoardRepository(user.id).read(boardParameter(request)));
+    return json(getBoardRepository(user).read(boardParameter(request)));
   }
   catch (error) { return boardError(error); }
 }

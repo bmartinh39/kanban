@@ -74,6 +74,8 @@ export const migrations = [
   // Issue #94: guests. Better Auth's anonymous plugin marks a guest account; guests without a live session (30 days
   // without a visit) are deleted with their boards.
   `ALTER TABLE "user" ADD COLUMN "isAnonymous" integer;`,
+  // Issue #96: assistant requests per user on their latest UTC day of use, for the daily limit.
+  `CREATE TABLE assistant_usage (user_id TEXT PRIMARY KEY NOT NULL REFERENCES "user" ("id") ON DELETE CASCADE, day TEXT NOT NULL, requests INTEGER NOT NULL CHECK (requests > 0));`,
 ];
 
 export function openDatabase(path = process.env.DATABASE_PATH || "./data/kanban.sqlite", migrate = false) {

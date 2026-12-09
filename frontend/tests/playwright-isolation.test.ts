@@ -34,7 +34,7 @@ test("browser startup migrates its own database and leaves an inherited sentinel
     const database = new Database(databasePath, { readonly: true });
     try {
       // A new database starts with no boards (issue #92).
-      expect(database.pragma("user_version", { simple: true })).toBe(10);
+      expect(database.pragma("user_version", { simple: true })).toBe(11);
       expect(database.prepare("SELECT COUNT(*) AS count FROM boards").get()).toEqual({ count: 0 });
     } finally { database.close(); }
     expect(readFileSync(sentinelPath)).toEqual(before);

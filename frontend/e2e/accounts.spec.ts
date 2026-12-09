@@ -266,3 +266,35 @@ test("a guest signing in to an existing account brings their demo boards along",
   const boards = page.getByRole("dialog", { name: "Boards" });
   await expect(boards.getByRole("link")).toHaveText(["Launch plan", "Demo trip"]);
 });
+
+test("a guest past a limit sees why once: in the form that asked, or on the board with Create account (issue #96)", async ({ page }) => {
+  await startDemo(page);
+  const { path, revision } = await (await page.request.get("/api/board")).json();
+  // Ids are unique across the database, which every browser project shares.
+  const [list, card] = [crypto.randomUUID(), crypto.randomUUID()];
+  // Five boards, the guest limit, and a card on the first to give a board.
+  expect((await page.request.post("/api/board/actions", { data: { revision, actions: [
+    ...[2, 3, 4, 5].map(index => ({ type: "add-board", boardId: crypto.randomUUID(), title: `Board ${index}` })),
+    { type: "create-list", listId: list, name: "Ideas", color: "#6fd6a8", lane: 0, boardId: path[0].boardId },
+    { type: "add", columnId: list, card: { id: card, title: "Packing", details: "" } },
+  ] } })).status()).toBe(200);
+  await page.reload();
+  const limit = "You can have up to 5 boards, nested boards included. Create an account for more.";
+  await page.getByRole("button", { name: "Boards", exact: true }).click();
+  await page.getByRole("dialog", { name: "Boards" }).getByRole("button", { name: "New board" }).click();
+  await page.getByLabel(/Board name/).fill("One too many");
+  await page.getByRole("button", { name: "Create board", exact: true }).click();
+  await expect(page.getByRole("dialog").getByRole("alert")).toHaveText(limit);
+  await expect(page.getByText(limit)).toHaveCount(1);
+  await expect(page.locator(".save-status")).toHaveText("Saved");
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  // Without a form, the board says why, with no reload to offer, and invites the guest to register.
+  await page.getByRole("button", { name: "Create a board for Packing" }).click();
+  const notice = page.locator(".storage-error");
+  await expect(notice.getByRole("alert")).toHaveText(limit);
+  await expect(notice.getByRole("button", { name: "Reload board" })).toHaveCount(0);
+  await expect(page.locator(".save-status")).toHaveText("Saved");
+  await notice.getByRole("button", { name: "Create account" }).click();
+  await expect(page.getByRole("dialog", { name: "Create your account" })).toBeVisible();
+});

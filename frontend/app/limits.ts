@@ -20,3 +20,10 @@ export function clip(value: string, limit: number) {
   const end = /[\uD800-\uDBFF]/.test(value[limit - 2]) ? limit - 2 : limit - 1;
   return `${value.slice(0, end)}…`;
 }
+
+// Usage limits (issue #96), checked on the server for every save, the assistant's included. Admins have none.
+// A board's depth counts the top-level board as 1, so a depth of 5 is a top-level board and 4 levels inside it.
+export type WorkspaceLimits = { boards: number; listsPerBoard: number; cards: number; depth: number };
+export const userLimits: WorkspaceLimits = { boards: 50, listsPerBoard: 20, cards: 2_000, depth: 5 };
+export const guestLimits: WorkspaceLimits = { boards: 5, listsPerBoard: 10, cards: 200, depth: 3 };
+export const assistantDailyLimit = 50; // Requests per user per UTC day; guests cannot use the assistant.
