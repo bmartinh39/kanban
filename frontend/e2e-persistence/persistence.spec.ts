@@ -129,6 +129,8 @@ test("real database preserves card content, priority, names, moves and order on 
   await expect(page.getByRole("status").and(page.locator("[aria-live=assertive]"))).toContainText(`Moving ${title} to Planned, position 2 of 3`);
   await page.keyboard.press("Space");
   await expect(page.getByRole("region", { name: "Planned column" }).getByRole("heading", { name: title, exact: true })).toBeVisible();
+  // The drop shows before its save ends, and a list name cannot be edited while a save is pending.
+  await expect(page.locator(".save-status")).toHaveText("Saved");
   await page.getByRole("heading", { name: "Planned", level: 2, exact: true }).click();
   await page.getByRole("textbox", { name: "Column name", exact: true }).fill("Next up");
   await page.getByRole("textbox", { name: "Column name", exact: true }).press("Enter");
