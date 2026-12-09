@@ -196,6 +196,25 @@ test("the sign-in dialog is a bottom sheet on phones and a centered modal elsewh
   } else expect(Math.abs(box.x + box.width / 2 - viewport.width / 2)).toBeLessThan(2);
 });
 
+// Google sign-in (issue #95): the page goes to Google and comes back to the same board; Google's side is stubbed.
+test("Continue with Google goes to Google from either tab, and explains an unverified email on return", async ({ page, person }) => {
+  await page.route("https://accounts.google.com/**", route => route.fulfill({ contentType: "text/html", body: "<title>Google</title>" }));
+  await page.goto(`/?board=${person.boardId}`);
+  const dialog = signInDialog(page);
+  await dialog.getByRole("tab", { name: "Create account" }).click();
+  await expect(page.getByRole("dialog", { name: "Create your account" }).getByRole("button", { name: "Continue with Google" })).toBeVisible();
+  await page.getByRole("tab", { name: "Sign in" }).click();
+  await dialog.getByRole("button", { name: "Continue with Google" }).click();
+  await page.waitForURL(/^https:\/\/accounts\.google\.com\//);
+  const google = new URL(page.url());
+  expect(google.searchParams.get("client_id")).toBe("test-client.apps.googleusercontent.com");
+  expect(google.searchParams.get("redirect_uri")).toMatch(/\/api\/auth\/callback\/google$/);
+
+  await page.goto(`/?board=${person.boardId}&error=email_not_verified`);
+  await expect(signInDialog(page).getByRole("alert")).toHaveText("Google has not verified the email on that account, so it cannot sign in to Forma.");
+  expect(new URL(page.url()).search).toBe(`?board=${person.boardId}`);
+});
+
 // Guests (issue #94): a demo without registering, whose boards come along when they register or sign in.
 async function startDemo(page: Page) {
   await page.goto("/");

@@ -60,12 +60,14 @@ function SignedOutBackdrop() {
 
 /**
  * Signed out, the sign-in dialog comes first; signing in shows the board in the URL, so a requested board
- * (`/?board=<id>`) opens afterwards (issue #93). A password reset link lands here with `?token=` or `?error=`.
+ * (`/?board=<id>`) opens afterwards (issue #93). A password reset link lands here with `?token=` or `?error=`, and
+ * Google sign-in (issue #95) with any other `?error=`, which the sign-in screen explains.
  */
 export default function Page() {
   const [account, setAccount] = useState<Account | null | undefined>(undefined);
   const [failed, setFailed] = useState(false);
   const [reset, setReset] = useState<{ screen: AuthScreen; token?: string } | null>(null);
+  const [googleError, setGoogleError] = useState<string>();
   function check() {
     setFailed(false);
     fetchAccount().then(setAccount, () => setFailed(true));
@@ -73,9 +75,12 @@ export default function Page() {
   useEffect(() => {
     const query = new URLSearchParams(window.location.search);
     const token = query.get("token");
+    const error = query.get("error");
+    const resetLink = token || error === "INVALID_TOKEN";
+    if (error && !resetLink) window.history.replaceState(null, "", boardHref(query.get("board") ?? undefined));
     // A state update in an effect is fine here: the URL is only known in the browser.
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    if (token || query.get("error") === "INVALID_TOKEN") setReset(token ? { screen: "new-password", token } : { screen: "invalid-link" });
+    if (resetLink) setReset(token ? { screen: "new-password", token } : { screen: "invalid-link" }); else if (error) setGoogleError(error);
     check();
   }, []);
   function signedIn(next: Account) {
@@ -89,17 +94,18 @@ export default function Page() {
     <button className="primary-button" onClick={check}>Retry</button>
   </main>;
   if (account === undefined) return <main className="board-loading"><h1>Forma</h1><p role="status">Loading your board...</p></main>;
-  if (account && !reset) return <Board account={account} />;
+  if (account && !reset) return <Board account={account} googleError={googleError} />;
   return <>
     <SignedOutBackdrop />
-    <SignInDialog initial={reset?.screen ?? "sign-in"} resetToken={reset?.token} onSignedIn={signedIn} />
+    <SignInDialog initial={reset?.screen ?? "sign-in"} resetToken={reset?.token} googleError={googleError} onSignedIn={signedIn} />
   </>;
 }
 
-function Board({ account }: { account: Account }) {
+function Board({ account, googleError }: { account: Account; googleError?: string }) {
   const storage = useBoard();
   // A guest (issue #94) opens the account dialog to register or sign in; either way their boards come along.
-  const [joining, setJoining] = useState<"register" | "sign-in" | null>(null);
+  // A guest back from a failed Google sign-in (issue #95) sees why.
+  const [joining, setJoining] = useState<"register" | "sign-in" | null>(account.guest && googleError ? "sign-in" : null);
   const createAccount = () => setJoining("register");
   const [dropPreview, setDropPreview] = useState<Column[] | null>(null);
   const savedBoard = storage.snapshot?.columns ?? emptyBoard;
@@ -382,7 +388,7 @@ function Board({ account }: { account: Account }) {
   // (issue #93). The board then reloads; nothing unsaved is replayed. Another account starts the page afresh.
   const signIn = storage.signedOut ? <SignInDialog initial="expired" onSignedIn={next => {
     if (next.id === account.id) void storage.load(); else window.location.reload();
-  }} /> : joining && <SignInDialog initial={joining} guest onClose={() => setJoining(null)} onSignedIn={() => window.location.reload()} />;
+  }} /> : joining && <SignInDialog initial={joining} guest googleError={googleError} onClose={() => setJoining(null)} onSignedIn={() => window.location.reload()} />;
   async function signOut() {
     await authClient.signOut().catch(() => {});
     window.location.reload();
