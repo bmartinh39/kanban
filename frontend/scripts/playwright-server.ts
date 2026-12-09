@@ -2,12 +2,17 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-/** Test servers clear live AI keys and dev auto sign-in, and accept auth requests on their own port. */
+/**
+ * Test servers clear live AI keys and dev auto sign-in, and accept auth requests on their own port. Google sign-in gets
+ * placeholder credentials, so its button shows and a real client from .env.local is never used.
+ */
 export const testServerEnv = (port: string) => ({
   BETTER_AUTH_URL: `http://localhost:${port}`,
   DEV_AUTO_SIGN_IN: "",
   OPENAI_API_KEY: "",
   OPENROUTER_API_KEY: "",
+  GOOGLE_CLIENT_ID: "test-client.apps.googleusercontent.com",
+  GOOGLE_CLIENT_SECRET: "test-secret",
 });
 
 /** The saved session of the account auth.setup.ts registers, kept with the temporary database. */

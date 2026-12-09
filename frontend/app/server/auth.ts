@@ -22,8 +22,26 @@ const attemptLimits = {
 /** Guests at once, across all addresses (issue #94); expired guests are deleted daily (see guests.ts). */
 export const guestLimit = 1000;
 
+/** Google sign-in (issue #95) is offered only when both credentials are set. */
+export function googleCredentials(env: Record<string, string | undefined> = process.env) {
+  const clientId = env.GOOGLE_CLIENT_ID, clientSecret = env.GOOGLE_CLIENT_SECRET;
+  return clientId && clientSecret ? { clientId, clientSecret } : null;
+}
+
+/** A free username for an account made through Google: the email's name, then a number if it is taken. */
+export function usernameFor(db: Database.Database, email: string) {
+  const name = email.split("@")[0].toLowerCase().replace(/[^a-z0-9_.]/g, "").slice(0, 26);
+  const base = name.length < 3 ? `user${name}` : name;
+  const taken = db.prepare(`SELECT 1 FROM "user" WHERE username = ?`);
+  for (let number = 1; ; number++) {
+    const candidate = number === 1 ? base : `${base}${number}`;
+    if (!taken.get(candidate)) return candidate;
+  }
+}
+
 /** Accounts and sessions (issue #91): Better Auth on the app's SQLite database, tables from migration 8. */
 export function createAuth(db: Database.Database) {
+  const google = googleCredentials();
   return betterAuth({
     database: db,
     telemetry: { enabled: false },
@@ -41,6 +59,28 @@ export function createAuth(db: Database.Database) {
     // Cookies are httpOnly and SameSite=Lax by default; production also marks them Secure.
     advanced: { useSecureCookies: process.env.NODE_ENV === "production" },
     rateLimit: { enabled: true, customRules: attemptLimits },
+    ...(google && { socialProviders: { google: { ...google, prompt: "select_account" as const } } }),
+    // Google links to an account with the same email only when Google has verified it (issue #95). Password accounts
+    // never verify their email here, so the local check is off; Google is not trusted for unverified emails.
+    account: { accountLinking: { requireLocalEmailVerified: false } },
+    user: {
+      // An unverified Google email never signs in, links or creates an account.
+      validateUserInfo: ({ user, source }) => {
+        if (source.method === "oauth" && !user.emailVerified) return { error: "email_not_verified", errorDescription: "Google has not verified this email." };
+      },
+    },
+    databaseHooks: {
+      user: {
+        create: {
+          // Accounts made through Google need a username like every other account; guests have none.
+          before: async user => {
+            if (user.username || user.isAnonymous) return;
+            const username = usernameFor(db, user.email);
+            return { data: { ...user, username, displayUsername: username } };
+          },
+        },
+      },
+    },
     hooks: {
       before: createAuthMiddleware(async ctx => {
         if (ctx.path !== "/sign-in/anonymous") return;
