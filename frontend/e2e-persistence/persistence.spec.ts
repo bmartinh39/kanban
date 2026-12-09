@@ -43,7 +43,9 @@ test("new lists and their cards persist, and competing list creation rejects sta
   await other.getByRole("button", { name: "Add list", exact: true }).click();
   await other.getByLabel(/List name/).fill("Stale list must not save");
   await other.getByRole("button", { name: "Create list" }).click();
-  await expect(other.locator(".storage-error").getByRole("alert")).toContainText("another tab");
+  // A form shows its failed save itself; the board, read back, shows no second message (issue #96).
+  await expect(other.getByRole("dialog").getByRole("alert")).toContainText("another tab");
+  await expect(other.locator(".storage-error")).toHaveCount(0);
   expect(await snapshot(other)).toEqual(created);
   await other.close();
   await list.getByRole("heading", { name, level: 2, exact: true }).click();
@@ -170,7 +172,8 @@ test("two tabs reject a stale save and reload canonical state", async ({ page, c
   await other.getByRole("heading", { name: "Ideas", level: 2, exact: true }).click();
   await other.getByRole("textbox", { name: "Column name", exact: true }).fill("Stale name");
   await other.getByRole("textbox", { name: "Column name", exact: true }).press("Enter");
-  await expect(other.locator(".storage-error").getByRole("alert")).toContainText("another tab");
+  await expect(other.locator(".rename-error")).toContainText("another tab");
+  await expect(other.locator(".storage-error")).toHaveCount(0);
   await expect(other.getByRole("heading", { name: title })).toHaveCount(0);
   await expect(other.getByRole("region", { name: "Ideas column" })).toBeVisible();
   expect((await snapshot(other)).columns[0].name).toBe("Ideas");
@@ -215,7 +218,8 @@ test("failed saves preserve the board and expose retry feedback", async ({ page 
   await page.getByRole("heading", { name: "Ideas", level: 2, exact: true }).click();
   await page.getByRole("textbox", { name: "Column name", exact: true }).fill("Should not save");
   await page.getByRole("textbox", { name: "Column name", exact: true }).press("Enter");
-  await expect(page.locator(".storage-error").getByRole("alert")).toContainText("storage is unavailable");
+  await expect(page.locator(".rename-error")).toContainText("storage is unavailable");
+  await expect(page.locator(".storage-error")).toHaveCount(0);
   expect(await snapshot(page)).toEqual(before);
   await expect(page.getByRole("region", { name: "Ideas column" })).toBeVisible();
 });
