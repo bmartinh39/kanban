@@ -29,9 +29,11 @@ async function attempt(run: (fetchOptions: Options) => Promise<{ error: Omit<Aut
 /** Opening, or moving to another screen (not by its tab), puts focus on its first field or action. */
 const focusFirstField = (dialog: HTMLDialogElement) => dialog.querySelector<HTMLElement>(".auth-body input, .auth-body .primary-button")?.focus();
 
-export function SignInDialog({ initial, resetToken, guest = false, onSignedIn, onClose }: {
+export function SignInDialog({ initial, resetToken, guest = false, googleError, onSignedIn, onClose }: {
   initial: AuthScreen;
   resetToken?: string;
+  /** The error code Google sign-in came back with (issue #95). */
+  googleError?: string;
   /** Opened by a guest, whose boards come along. */
   guest?: boolean;
   onSignedIn: (account: Account) => void;
@@ -41,7 +43,14 @@ export function SignInDialog({ initial, resetToken, guest = false, onSignedIn, o
   const dialog = useRef<HTMLDialogElement>(null);
   const [screen, setScreen] = useState(initial);
   const [email, setEmail] = useState("");
+  const [google, setGoogle] = useState(false);
   const focusFirst = useRef(false);
+  useEffect(() => {
+    let current = true;
+    fetch("/api/account/providers", { cache: "no-store" }).then(response => response.json())
+      .then(providers => { if (current) setGoogle(providers.google); }, () => {});
+    return () => { current = false; };
+  }, []);
   useEffect(() => {
     const element = dialog.current!;
     element.showModal();
@@ -95,7 +104,11 @@ export function SignInDialog({ initial, resetToken, guest = false, onSignedIn, o
         Your session ended. Everything saved before now is safe. Sign in again to keep working; a change that had not saved yet needs doing again.
       </Notice>}
     </div>
-    {screen === "sign-in" && !guest && <Demo onSignedIn={signedIn} />}
+    {tabs && (google || !guest && screen === "sign-in") && <div className="auth-demo">
+      <p className="auth-divider" aria-hidden="true">or</p>
+      {google && <Google error={googleError} />}
+      {screen === "sign-in" && !guest && <Demo onSignedIn={signedIn} />}
+    </div>}
   </dialog>;
 }
 
@@ -111,12 +124,47 @@ function Demo({ onSignedIn }: { onSignedIn: () => Promise<string | null> }) {
     else setError(failed.status === 503 ? "The demo is full right now. Create an account instead." : unreachable);
     setBusy(false);
   }
-  return <div className="auth-demo">
-    <p className="auth-divider" aria-hidden="true">or</p>
+  return <>
     {error && <Alert>{error}</Alert>}
     <button type="button" className="auth-demo-button" disabled={busy} onClick={() => void start()}>Try the demo without an account</button>
     <p className="auth-note">Demo boards are deleted after 30 days without a visit.</p>
-  </div>;
+  </>;
+}
+
+const googleErrors: Record<string, string | undefined> = {
+  // Cancelled at Google: nothing to explain.
+  access_denied: undefined,
+  email_not_verified: "Google has not verified the email on that account, so it cannot sign in to Forma.",
+  account_not_linked: "Google has not verified the email on that account, so it cannot sign in to Forma.",
+};
+
+/**
+ * "Continue with Google" (issue #95): the page goes to Google and comes back to the same address, signed in, or with
+ * `?error=`. A guest's boards come along, as when registering.
+ */
+function Google({ error: returned }: { error?: string }) {
+  const [error, setError] = useState<ReactNode>(returned && (returned in googleErrors ? googleErrors[returned] : "Could not sign in with Google. Try again, or use your username and password."));
+  const [busy, setBusy] = useState(false);
+  async function start() {
+    setBusy(true);
+    const here = window.location.pathname + window.location.search;
+    const failed = await attempt(fetchOptions => authClient.signIn.social({ provider: "google", callbackURL: here, errorCallbackURL: here, fetchOptions }));
+    if (!failed) return;
+    setError(failed.status === 429 ? `Too many attempts. Try again in ${minutes(failed.retryAfter || 15 * 60)} minutes.` : unreachable);
+    setBusy(false);
+  }
+  return <>
+    {error && <Alert>{error}</Alert>}
+    <button type="button" className="auth-google-button" disabled={busy} onClick={() => void start()}>
+      <svg viewBox="0 0 48 48" width="18" height="18" aria-hidden="true">
+        <path fill="#ea4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z" />
+        <path fill="#4285f4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z" />
+        <path fill="#fbbc05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z" />
+        <path fill="#34a853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z" />
+      </svg>
+      Continue with Google
+    </button>
+  </>;
 }
 
 function Heading({ title, children }: { title: string; children?: ReactNode }) {
