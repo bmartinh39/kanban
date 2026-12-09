@@ -1,9 +1,9 @@
 import { isRecord, modelOutline, parsePlan, prepareActions, type AssistantWorkspace, type ChatMessage } from "../../assistant-commands";
 import type { Column } from "../../board-state";
 import { validRevision } from "../../board-commands";
-import { getBoardRepository } from "../../server/db";
+import { allowAssistantRequest, getBoardRepository } from "../../server/db";
 import { requireUser } from "../../server/auth";
-import { chatHistoryByteLimit, chatHistoryLimit, chatMessageCharacterLimit, utf8Bytes } from "../../limits";
+import { assistantDailyLimit, chatHistoryByteLimit, chatHistoryLimit, chatMessageCharacterLimit, utf8Bytes } from "../../limits";
 import { BoardConflict } from "../../server/db/repository";
 import { boardError, boardParameter, HttpError, json, readBody } from "../../server/board-http";
 import { AssistantConfigurationError, AssistantConnectionError } from "../../server/assistant/provider";
@@ -46,28 +46,29 @@ export async function POST(request: Request) {
   let board: Column[];
   let workspace: AssistantWorkspace;
   let revision: number;
-  let userId: string;
+  let user: Awaited<ReturnType<typeof requireUser>>;
   try {
-    const user = await requireUser(request);
+    user = await requireUser(request);
     // Guests cannot use the assistant (issue #94), whatever the page shows.
     if (user.isAnonymous) throw new HttpError(403, "Create an account to use the assistant.");
-    userId = user.id;
     body = await readBody(request);
     if (!validRevision(body.revision) || !validMessages(body.messages)) throw new HttpError(400, "Send a valid revision and conversation.");
     // The board in view (issue #77); without `?board`, the default board.
-    const view = getBoardRepository(userId).assistantView(boardParameter(request));
+    const view = getBoardRepository(user).assistantView(boardParameter(request));
     const snapshot = view.snapshot;
     board = snapshot.columns;
     workspace = view.workspace;
     revision = snapshot.revision;
     if (body.revision !== revision) throw new BoardConflict();
+    // Counted only for requests that reach the model (issue #96).
+    if (!allowAssistantRequest(user)) throw new HttpError(429, `You have used today's ${assistantDailyLimit} assistant requests. They reset at midnight UTC.`);
   } catch (error) { return boardError(error); }
   try {
     const provider = createAssistantProvider();
     // Model output is untrusted: check its shape again, whatever the provider did.
     const plan = parsePlan(await provider.generatePlan({ instructions, board, outline: modelOutline(workspace), messages: body.messages as ChatMessage[] }));
     // Inference never holds a transaction open. The later save checks this revision again.
-    if (getBoardRepository(userId).read().revision !== revision) return boardError(new BoardConflict());
+    if (getBoardRepository(user).read().revision !== revision) return boardError(new BoardConflict());
     try {
       prepareActions(workspace, plan);
     } catch (error) {

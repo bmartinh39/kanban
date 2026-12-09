@@ -35,7 +35,7 @@ beforeEach(() => {
   insertUser(db, "other");
   boardRepository(db, testUser).mutate(0, [{ type: "create-board", cardId: "c1", boardId: "b1" }]);
   boardRepository(db, "other").mutate(0, [{ type: "add-board", boardId: "home", title: "Home" }, list("o1", "home"), add("o1", "o2")]);
-  vi.mocked(getBoardRepository).mockImplementation(userId => boardRepository(db, userId));
+  vi.mocked(getBoardRepository).mockImplementation(user => boardRepository(db, user.id));
   signedInAs("other");
 });
 afterEach(() => { if (db.open) db.close(); rmSync(folder, { recursive: true, force: true }); vi.restoreAllMocks(); });

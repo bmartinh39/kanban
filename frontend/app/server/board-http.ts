@@ -1,5 +1,5 @@
 import { InvalidCommand } from "../board-commands";
-import { BoardConflict, BoardNotFound } from "./db/repository";
+import { BoardConflict, BoardNotFound, LimitReached } from "./db/repository";
 import { requestByteLimit, requestCharacterLimit } from "../limits";
 
 export function json(value: unknown, status = 200) {
@@ -59,5 +59,6 @@ export function boardError(error: unknown) {
   if (error instanceof InvalidCommand) return json({ error: error.message }, 400);
   if (error instanceof BoardConflict) return json({ error: error.message }, 409);
   if (error instanceof BoardNotFound) return json({ error: error.message }, 404);
+  if (error instanceof LimitReached) return json({ error: error.message }, 403);
   return json({ error: "Board storage is unavailable. Reload to check the latest saved state before trying again." }, 503);
 }

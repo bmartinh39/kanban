@@ -19,7 +19,7 @@ vi.mock("server-only", () => ({}));
 vi.mock("nodemailer", () => ({ default: { createTransport: vi.fn() } }));
 // One temporary database for the file: getAuth() keeps the first connection, like a server process.
 const db = openDatabase(":memory:", true);
-vi.mock("../app/server/db", () => ({ getDatabase: () => db, getBoardRepository: (userId: string) => boardRepository(db, userId) }));
+vi.mock("../app/server/db", () => ({ getDatabase: () => db, getBoardRepository: (user: { id: string }) => boardRepository(db, user.id) }));
 
 afterEach(() => { vi.unstubAllEnvs(); vi.restoreAllMocks(); });
 afterAll(() => db.close());

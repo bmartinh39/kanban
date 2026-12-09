@@ -10,7 +10,8 @@ let databaseRevision = 0;
 const readBoards: (string | undefined)[] = [];
 // A signed-in user; tests/auth.test.ts covers the session check itself.
 vi.mock("../app/server/auth", () => ({ requireUser: vi.fn(async () => ({ id: "user" })) }));
-vi.mock("../app/server/db", () => ({ getBoardRepository: () => ({
+const allowAssistantRequest = vi.fn((user: { id: string }) => Boolean(user));
+vi.mock("../app/server/db", () => ({ allowAssistantRequest: (user: { id: string }) => allowAssistantRequest(user), getBoardRepository: () => ({
   read: () => ({ columns: databaseBoard, revision: databaseRevision }),
   assistantView: (id?: string) => {
     readBoards.push(id);
@@ -29,6 +30,15 @@ beforeEach(() => { databaseBoard = initialBoard; databaseRevision = 0; vi.stubEn
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 
 describe("assistant route", () => {
+  it("answers 429 past the daily request limit without asking the model (issue #96)", async () => {
+    allowAssistantRequest.mockReturnValueOnce(false);
+    const createProvider = vi.spyOn(providers, "createAssistantProvider");
+    const response = await POST(request());
+    expect([response.status, await response.json()]).toEqual([429, { error: "You have used today's 50 assistant requests. They reset at midnight UTC." }]);
+    expect(createProvider).not.toHaveBeenCalled();
+    expect(allowAssistantRequest).toHaveBeenLastCalledWith({ id: "user" });
+  });
+
   it.each(["create-list", "rename-list", "delete-list"])("returns a validated %s proposal without mutating storage", async type => {
     const plan = { message: "Proposed", operations: [{ ...command, type, list: type === "create-list" ? null : "Ideas", title: type === "delete-list" ? null : "Backlog" }] };
     const generatePlan = vi.fn().mockResolvedValue(plan);
