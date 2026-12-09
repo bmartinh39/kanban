@@ -206,7 +206,9 @@ for (const status of [409, 503]) {
     await page.getByRole("button", { name: "Add list", exact: true }).click();
     await page.getByLabel(/List name/).fill("Must not appear");
     await page.getByRole("button", { name: "Create list" }).click();
-    await expect(page.locator(".storage-error").getByRole("alert")).toBeVisible();
+    // The dialog keeps the draft and says why; the board, read back, shows no second message.
+    await expect(page.getByRole("dialog").getByRole("alert")).toBeVisible();
+    await expect(page.locator(".storage-error")).toHaveCount(0);
     await expect(page.getByRole("region", { name: / column$/ })).toHaveCount(5);
     expect(boardState).toEqual(before);
     expect(writes).toBe(1);

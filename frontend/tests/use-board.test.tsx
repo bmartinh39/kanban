@@ -61,3 +61,32 @@ it("rejects stale local revisions and serializes pending writes", async () => {
   expect(result.current.saving).toBe(false);
   expect(result.current.snapshot?.revision).toBe(1);
 });
+
+it("keeps the board usable after a refused limit and reports it as a notice, not an error (issue #96)", async () => {
+  const limit = { error: "You can have up to 5 boards, nested boards included.", limit: true };
+  const fetcher = vi.fn().mockResolvedValueOnce(Response.json(snapshot)).mockImplementation(async () => Response.json(limit, { status: 403 }));
+  vi.stubGlobal("fetch", fetcher);
+  const { result } = renderHook(useBoard);
+  await waitFor(() => expect(result.current.available).toBe(true));
+  await act(async () => { await expect(result.current.save([{ type: "add-board", boardId: "b", title: "B" }])).rejects.toThrow(limit.error); });
+  expect([result.current.notice, result.current.error, result.current.available]).toEqual([limit.error, "", true]);
+  // Nothing changed on the server, so nothing is read back.
+  expect(fetcher).toHaveBeenCalledTimes(2);
+  // A form shows the limit itself.
+  await act(async () => { await expect(result.current.save([{ type: "add-board", boardId: "b", title: "B" }], undefined, undefined, { quiet: true })).rejects.toThrow(limit.error); });
+  expect([result.current.notice, result.current.error]).toEqual(["", ""]);
+});
+
+it("leaves a quiet save's error to its caller once the board is read back, and reports it when it cannot be", async () => {
+  const conflict = Response.json({ error: "The board changed in another tab." }, { status: 409 });
+  const fetcher = vi.fn().mockResolvedValueOnce(Response.json(snapshot)).mockResolvedValueOnce(conflict)
+    .mockResolvedValueOnce(Response.json(snapshot)).mockRejectedValue(new Error("Connection lost"));
+  vi.stubGlobal("fetch", fetcher);
+  const { result } = renderHook(useBoard);
+  await waitFor(() => expect(result.current.available).toBe(true));
+  const quiet = () => result.current.save([{ type: "delete", cardId: "c1" }], undefined, undefined, { quiet: true });
+  await act(async () => { await expect(quiet()).rejects.toThrow("another tab"); });
+  expect([result.current.error, result.current.available]).toEqual(["", true]);
+  await act(async () => { await expect(quiet()).rejects.toThrow("Connection lost"); });
+  expect([result.current.error, result.current.available]).toEqual(["Connection lost", false]);
+});

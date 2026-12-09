@@ -109,10 +109,11 @@ function Board({ account }: { account: Account }) {
   function dispatch(action: BoardCommand) {
     return storage.save([action]).catch(() => {});
   }
-  // For forms: resolves to null once saved, or to an error so the form keeps its draft.
-  async function saveCommand(action: BoardCommand): Promise<string | null> {
+  // For forms: resolves to null once saved, or to an error so the form keeps its draft and shows it. A form shows
+  // the error itself, so it is quiet; without one to show it, pass `quiet: false` for the board's notice.
+  async function saveCommand(action: BoardCommand, quiet = true): Promise<string | null> {
     try {
-      await storage.save([action]);
+      await storage.save([action], undefined, undefined, { quiet });
       return null;
     } catch (error) {
       // A failed save is read back. If that shows the command committed, treat it as saved.
@@ -122,7 +123,8 @@ function Board({ account }: { account: Account }) {
   // The batch is saved against the revision it was planned for; a changed board is rejected, never merged.
   async function applyAssistant(workspace: AssistantWorkspace, plan: AssistantPlan, revision: number) {
     const { actions, message } = prepareActions(workspace, plan, laneCount);
-    await storage.save(actions, revision);
+    // The assistant shows a failure in its conversation.
+    await storage.save(actions, revision, undefined, { quiet: true });
     return message;
   }
 
@@ -216,7 +218,7 @@ function Board({ account }: { account: Account }) {
 
   async function createBoard(cardId: string) {
     const boardId = crypto.randomUUID();
-    if (!await saveCommand({ type: "create-board", cardId, boardId })) await openBoard(boardId);
+    if (!await saveCommand({ type: "create-board", cardId, boardId }, false)) await openBoard(boardId);
   }
   // Top-level boards (issue #13), from the workspace menu.
   async function addBoard(boardId: string, name: string) {
@@ -442,6 +444,10 @@ function Board({ account }: { account: Account }) {
       {storage.error && <div className="storage-error">
         <p role="alert">{storage.error}</p>
         <button className="secondary-button" disabled={storage.loading || storage.saving} onClick={() => void storage.load()}>Reload board</button>
+      </div>}
+      {!storage.error && storage.notice && <div className="storage-error">
+        <p role="alert">{storage.notice}</p>
+        {account.guest && <button className="secondary-button" onClick={createAccount}>Create account</button>}
       </div>}
       <DndContext
         id="project-board"

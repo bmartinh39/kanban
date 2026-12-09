@@ -59,6 +59,7 @@ export function boardError(error: unknown) {
   if (error instanceof InvalidCommand) return json({ error: error.message }, 400);
   if (error instanceof BoardConflict) return json({ error: error.message }, 409);
   if (error instanceof BoardNotFound) return json({ error: error.message }, 404);
-  if (error instanceof LimitReached) return json({ error: error.message }, 403);
+  // `limit` tells the board a refused save changed nothing (issue #96).
+  if (error instanceof LimitReached) return json({ error: error.message, limit: true }, 403);
   return json({ error: "Board storage is unavailable. Reload to check the latest saved state before trying again." }, 503);
 }

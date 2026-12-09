@@ -118,7 +118,7 @@ describe("usage limits (issue #96)", () => {
 
   it("answers a reached limit with 403 and its message", async () => {
     const response = boardError(new LimitReached("You can have up to 5 boards."));
-    expect([response.status, await response.json()]).toEqual([403, { error: "You can have up to 5 boards." }]);
+    expect([response.status, await response.json()]).toEqual([403, { error: "You can have up to 5 boards.", limit: true }]);
   });
 
   it("counts assistant requests per user and UTC day, up to the daily limit", () => {
