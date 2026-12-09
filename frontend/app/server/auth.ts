@@ -80,6 +80,20 @@ export function createAuth(db: Database.Database) {
           },
         },
       },
+      account: {
+        create: {
+          // Google linking to an account whose email was never confirmed proves who owns it, so it takes the account
+          // over: the password and every other session go, in case someone registered with another person's email.
+          // An account Google creates has a confirmed email and no password.
+          after: async account => {
+            if (account.providerId !== "google") return;
+            const { emailVerified } = db.prepare(`SELECT "emailVerified" FROM "user" WHERE id = ?`).get(account.userId) as { emailVerified: number };
+            if (emailVerified) return;
+            db.prepare(`DELETE FROM account WHERE "userId" = ? AND "providerId" = 'credential'`).run(account.userId);
+            db.prepare(`DELETE FROM session WHERE "userId" = ?`).run(account.userId);
+          },
+        },
+      },
     },
     hooks: {
       before: createAuthMiddleware(async ctx => {

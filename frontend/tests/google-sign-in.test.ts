@@ -95,8 +95,20 @@ describe("Google sign-in (issue #95)", () => {
     expect(await me(verified.cookie)).toMatchObject({ id, username: "linked" });
     expect(await boardsOf(verified.cookie)).toMatchObject({ boards: [{ id: "linked-board" }] });
     expect([googleAccounts(id).count, userCount()]).toEqual([1, users]);
-    // The password still works.
-    expect((await auth("/sign-in/username", { username: "linked", password: "correct horse" })).status).toBe(200);
+    // The email was never confirmed, so Google takes the account over: the password and other sessions go.
+    expect((await auth("/sign-in/username", { username: "linked", password: "correct horse" })).status).toBe(401);
+    expect((await readAccount(withCookie(cookieOf(registered), "http://localhost/api/account"))).status).toBe(401);
+    expect(await me(verified.cookie)).toMatchObject({ id });
+  });
+
+  it("keeps the password and sessions of an account whose email was confirmed", async () => {
+    const registered = await auth("/sign-up/email", { name: "confirmed", username: "confirmed", email: "confirmed@example.com", password: "correct horse" });
+    const { id } = await me(cookieOf(registered));
+    db.prepare(`UPDATE "user" SET "emailVerified" = 1 WHERE id = ?`).run(id);
+    const verified = await google({ sub: "g-confirmed", email: "confirmed@example.com", email_verified: true });
+    expect(await me(verified.cookie)).toMatchObject({ id });
+    expect((await auth("/sign-in/username", { username: "confirmed", password: "correct horse" })).status).toBe(200);
+    expect((await readAccount(withCookie(cookieOf(registered), "http://localhost/api/account"))).status).toBe(200);
   });
 
   it("rejects an unverified email without creating an account", async () => {
